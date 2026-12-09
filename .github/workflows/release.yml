@@ -97,7 +97,7 @@ jobs:
               -dname "CN=Ocaps Community Release, OU=Android, O=Ocaps, L=Manila, C=PH"
             "${BUILD_TOOLS_DIR}/zipalign" -f -p 4 "$UNSIGNED_SRC" "${{ runner.temp }}/aligned.apk"
             "${BUILD_TOOLS_DIR}/apksigner" sign --ks "$TEMP_KS" --ks-pass pass:ocaps-ci \
-              --ks-key-alias ocaps-ci --ks-key-pass pass:ocaps-ci \
+              --ks-key-alias ocaps-ci --key-pass pass:ocaps-ci \
               --out "${OUT_DIR}/${APK_NAME}" "${{ runner.temp }}/aligned.apk"
             rm -f "$TEMP_KS" "${{ runner.temp }}/aligned.apk"
             SIGNING_NOTE="Built with R8 minification and signed with an automated CI release key (add OCAPS_KEYSTORE_* repository secrets for persistent maintainer signing across updates)."
