@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ocaps_accessibility_label">Ocaps Capsule Overlay</string>
+    <string name="ocaps_accessibility_desc">Allows Ocaps to render the camera-cutout capsule above the status bar and detect fullscreen/keyboard auto-hide states. No screen content or text is read or transmitted.</string>
+    <string name="ocaps_service_channel_name">Ocaps Overlay Service</string>
+    <string name="ocaps_service_channel_desc">Keeps the Ocaps capsule anchored around your camera hole.</string>
+    <string name="ocaps_service_notif_title">Ocaps is active</string>
+    <string name="ocaps_service_notif_body">Camera capsule overlay running offline</string>
+</resources>
