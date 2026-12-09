@@ -23,6 +23,9 @@ import io.github.owner.ocaps.core.events.FeatureMonitor
 import io.github.owner.ocaps.core.overlay.R
 import io.github.owner.ocaps.core.overlay.autohide.AutoHideMonitor
 import io.github.owner.ocaps.core.overlay.bridge.StateMachineOverlayBridge
+import io.github.owner.ocaps.core.overlay.recovery.RecoveryNotificationHelper
+import io.github.owner.ocaps.core.overlay.recovery.RecoveryStateStore
+import io.github.owner.ocaps.core.overlay.recovery.ServiceWatchdogJobService
 import javax.inject.Inject
 
 /**
@@ -69,6 +72,10 @@ class OverlayForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
+        RecoveryStateStore.markServiceActive(this)
+        RecoveryNotificationHelper.dismiss(this)
+        ServiceWatchdogJobService.schedulePeriodic(this)
         ensureNotificationChannel()
         startAsForeground()
         registerListeners()
@@ -88,6 +95,9 @@ class OverlayForegroundService : Service() {
     ): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                RecoveryStateStore.markCleanStop(this)
+                ServiceWatchdogJobService.cancelAll(this)
+                RecoveryNotificationHelper.dismiss(this)
                 overlayController.stop()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -95,12 +105,21 @@ class OverlayForegroundService : Service() {
             }
 
             else -> {
+                RecoveryStateStore.markServiceActive(this)
+                RecoveryNotificationHelper.dismiss(this)
                 startAsForeground()
                 overlayController.reattachOrUpdate()
                 featureMonitors.forEach { it.refresh() }
             }
         }
         return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (RecoveryStateStore.shouldBeRunning(this)) {
+            ServiceWatchdogJobService.scheduleQuickCheck(this)
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -114,6 +133,10 @@ class OverlayForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        isRunning = false
+        if (RecoveryStateStore.shouldBeRunning(this)) {
+            ServiceWatchdogJobService.scheduleQuickCheck(this)
+        }
         unregisterListeners()
         featureMonitors.forEach { it.stop() }
         stateMachineBridge.stop()
@@ -206,6 +229,10 @@ class OverlayForegroundService : Service() {
         const val NOTIFICATION_ID = 1001
         const val ACTION_START = "io.github.owner.ocaps.action.START_OVERLAY"
         const val ACTION_STOP = "io.github.owner.ocaps.action.STOP_OVERLAY"
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
 
         fun start(context: Context) {
             val intent =

@@ -69,6 +69,18 @@ class OverlaySettingsRepository
                 initialValue = OverlaySettings(),
             )
 
+        /**
+         * Emits true once Preferences DataStore has loaded its initial snapshot from disk.
+         */
+        val isLoaded: StateFlow<Boolean> =
+            settingsFlow
+                .map { true }
+                .stateIn(
+                    scope = scope,
+                    started = SharingStarted.Eagerly,
+                    initialValue = false,
+                )
+
         override val rules: StateFlow<NotificationRules> =
             settingsFlow
                 .map { it.notificationRules }

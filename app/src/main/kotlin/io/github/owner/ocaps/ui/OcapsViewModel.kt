@@ -1,8 +1,10 @@
 package io.github.owner.ocaps.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.owner.ocaps.core.events.ActionIconKey
 import io.github.owner.ocaps.core.events.AnimationStyle
 import io.github.owner.ocaps.core.events.AppFilterMode
@@ -25,6 +27,8 @@ import io.github.owner.ocaps.core.overlay.preferences.OverlaySettingsRepository
 import io.github.owner.ocaps.core.overlay.service.OverlayController
 import io.github.owner.ocaps.feature.timer.TimerEngine
 import io.github.owner.ocaps.feature.timer.TimerSnapshot
+import io.github.owner.ocaps.setup.PermissionAndOemHelper
+import io.github.owner.ocaps.setup.PermissionStatusSnapshot
 import io.github.owner.ocaps.ui.apps.InstalledAppInfo
 import io.github.owner.ocaps.ui.apps.InstalledAppsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +46,7 @@ import javax.inject.Inject
 class OcapsViewModel
     @Inject
     constructor(
+        @param:ApplicationContext private val appContext: Context,
         private val settingsRepository: OverlaySettingsRepository,
         private val overlayController: OverlayController,
         private val hostCoordinator: OverlayHostCoordinator,
@@ -50,10 +55,15 @@ class OcapsViewModel
         private val installedAppsRepository: InstalledAppsRepository,
     ) : ViewModel() {
         val settings: StateFlow<OverlaySettings> = settingsRepository.settings
+        val settingsLoaded: StateFlow<Boolean> = settingsRepository.isLoaded
         val cutout: StateFlow<CutoutGeometry> = overlayController.cutoutGeometry
         val hostMode: StateFlow<OverlayHostMode> = hostCoordinator.preferredMode
         val islandState: StateFlow<IslandUiState> = stateMachine.state
         val timerSnapshot: StateFlow<TimerSnapshot> = timerEngine.snapshot
+
+        private val _permissions =
+            MutableStateFlow(PermissionAndOemHelper.inspectPermissions(appContext))
+        val permissions: StateFlow<PermissionStatusSnapshot> = _permissions.asStateFlow()
 
         private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
         val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
@@ -64,6 +74,7 @@ class OcapsViewModel
         fun refreshHostCapabilities() {
             hostCoordinator.refreshCapabilities()
             overlayController.onDisplayChanged()
+            _permissions.value = PermissionAndOemHelper.inspectPermissions(appContext)
         }
 
         fun loadInstalledAppsIfNeeded() {

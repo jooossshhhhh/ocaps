@@ -34,6 +34,7 @@ import io.github.owner.ocaps.core.events.IslandUiState
 import io.github.owner.ocaps.core.overlay.cutout.CutoutGeometry
 import io.github.owner.ocaps.core.overlay.host.OverlayHostMode
 import io.github.owner.ocaps.core.overlay.preferences.OverlaySettings
+import io.github.owner.ocaps.setup.PermissionStatusSnapshot
 
 /**
  * Home dashboard displaying overlay status, quick-test capsule triggers, cutout details,
@@ -45,6 +46,7 @@ fun DashboardScreen(
     cutout: CutoutGeometry,
     hostMode: OverlayHostMode,
     islandState: IslandUiState,
+    permissions: PermissionStatusSnapshot,
     actions: DashboardActions,
     modifier: Modifier = Modifier,
 ) {
@@ -62,6 +64,14 @@ fun DashboardScreen(
             onToggleEnabled = actions.onToggleOverlay,
             onStartService = actions.onStartService,
         )
+
+        if (!permissions.isFullyReadyForColorOs) {
+            SetupStatusBannerCard(
+                permissions = permissions,
+                onOpenSetupGuide = actions.onOpenSetupGuide,
+                onOpenBatteryGuide = actions.onOpenBatteryGuide,
+            )
+        }
 
         CutoutSummaryCard(
             cutout = cutout,
@@ -86,10 +96,52 @@ data class DashboardActions(
     val onStartService: () -> Unit,
     val onOpenCalibration: () -> Unit,
     val onOpenSetupGuide: () -> Unit,
+    val onOpenBatteryGuide: () -> Unit,
     val onSampleNotification: () -> Unit,
     val onSampleCharging: () -> Unit,
     val onClearEvents: () -> Unit,
 )
+
+@Composable
+private fun SetupStatusBannerCard(
+    permissions: PermissionStatusSnapshot,
+    onOpenSetupGuide: () -> Unit,
+    onOpenBatteryGuide: () -> Unit,
+) {
+    val missingItems =
+        buildList {
+            if (!permissions.hasAnyOverlayHost) add("Overlay host")
+            if (!permissions.notificationAccessEnabled) add("Notifications")
+            if (!permissions.ignoringBatteryOptimizations) add("ColorOS Battery")
+        }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Recommended Setup Needed",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "Action needed: ${missingItems.joinToString(", ").ifEmpty { "Notification permission" }}",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = onOpenSetupGuide, modifier = Modifier.weight(1f)) {
+                    Text("Setup Wizard")
+                }
+                OutlinedButton(onClick = onOpenBatteryGuide, modifier = Modifier.weight(1f)) {
+                    Text("Battery Guide")
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun DashboardHeaderCard(

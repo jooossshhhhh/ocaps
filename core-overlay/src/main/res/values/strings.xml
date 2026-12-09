@@ -6,4 +6,8 @@
     <string name="ocaps_service_channel_desc">Keeps the Ocaps capsule anchored around your camera hole.</string>
     <string name="ocaps_service_notif_title">Ocaps is active</string>
     <string name="ocaps_service_notif_body">Camera capsule overlay running offline</string>
+    <string name="ocaps_recovery_channel_name">Ocaps Recovery Alerts</string>
+    <string name="ocaps_recovery_channel_desc">Alerts when ColorOS stops the overlay service in the background.</string>
+    <string name="ocaps_recovery_notif_title">Ocaps stopped — tap to fix</string>
+    <string name="ocaps_recovery_notif_body">Tap to open ColorOS battery and auto-start setup to keep your capsule running.</string>
 </resources>

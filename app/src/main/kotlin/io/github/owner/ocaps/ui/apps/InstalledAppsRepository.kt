@@ -31,7 +31,7 @@ data class InstalledAppInfo(
 class InstalledAppsRepository
     @Inject
     constructor(
-        @ApplicationContext private val context: Context,
+        @param:ApplicationContext private val context: Context,
     ) {
         suspend fun loadLaunchableApps(): List<InstalledAppInfo> =
             withContext(Dispatchers.IO) {
