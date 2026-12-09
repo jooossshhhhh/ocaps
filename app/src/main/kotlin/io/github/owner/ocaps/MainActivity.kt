@@ -35,17 +35,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import dagger.hilt.android.AndroidEntryPoint
+import io.github.owner.ocaps.core.events.ActionIconKey
 import io.github.owner.ocaps.core.events.ClockHandlingMode
-import io.github.owner.ocaps.core.events.IslandVisualState
+import io.github.owner.ocaps.core.events.IslandAction
+import io.github.owner.ocaps.core.events.IslandEvent
+import io.github.owner.ocaps.core.events.IslandEventType
+import io.github.owner.ocaps.core.events.IslandPayload
+import io.github.owner.ocaps.core.events.IslandStateMachine
+import io.github.owner.ocaps.core.events.IslandUiState
 import io.github.owner.ocaps.core.overlay.cutout.CutoutGeometry
 import io.github.owner.ocaps.core.overlay.host.OverlayHostCoordinator
 import io.github.owner.ocaps.core.overlay.host.OverlayHostMode
 import io.github.owner.ocaps.core.overlay.preferences.OverlaySettingsRepository
 import io.github.owner.ocaps.core.overlay.service.OverlayController
 import io.github.owner.ocaps.core.overlay.service.OverlayForegroundService
-import io.github.owner.ocaps.core.overlay.ui.CapsuleActionItem
-import io.github.owner.ocaps.core.overlay.ui.CapsuleIconKey
-import io.github.owner.ocaps.core.overlay.ui.CapsuleRenderModel
 import io.github.owner.ocaps.core.overlay.ui.CutoutCalibrationScreen
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -64,6 +67,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var settingsRepository: OverlaySettingsRepository
 
+    @Inject
+    lateinit var stateMachine: IslandStateMachine
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -79,6 +85,7 @@ class MainActivity : ComponentActivity() {
                     overlayController = overlayController,
                     hostCoordinator = hostCoordinator,
                     settingsRepository = settingsRepository,
+                    stateMachine = stateMachine,
                     onStartOverlayService = { OverlayForegroundService.start(this) },
                     onOpenAccessibilitySettings = {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -108,6 +115,7 @@ private fun OcapsMilestoneShell(
     overlayController: OverlayController,
     hostCoordinator: OverlayHostCoordinator,
     settingsRepository: OverlaySettingsRepository,
+    stateMachine: IslandStateMachine,
     onStartOverlayService: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
@@ -116,6 +124,7 @@ private fun OcapsMilestoneShell(
     val settings by settingsRepository.settings.collectAsState()
     val cutout by overlayController.cutoutGeometry.collectAsState()
     val hostMode by hostCoordinator.preferredMode.collectAsState()
+    val islandState by stateMachine.state.collectAsState()
     var showCalibration by remember { mutableStateOf(false) }
 
     if (showCalibration) {
@@ -161,7 +170,7 @@ private fun OcapsMilestoneShell(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OverlayStatusCard(hostMode, cutout, settings.clockHandlingMode)
+            OverlayStatusCard(hostMode, cutout, settings.clockHandlingMode, islandState)
             ServiceAndPermissionControls(
                 hostMode = hostMode,
                 onStartOverlayService = onStartOverlayService,
@@ -171,7 +180,7 @@ private fun OcapsMilestoneShell(
             )
             Spacer(Modifier.height(4.dp))
             CapsulePreviewControls(
-                overlayController = overlayController,
+                stateMachine = stateMachine,
                 onToggleClockMode = {
                     val next =
                         if (settings.clockHandlingMode == ClockHandlingMode.OVERLAP) {
@@ -191,6 +200,7 @@ private fun OverlayStatusCard(
     hostMode: OverlayHostMode,
     cutout: CutoutGeometry,
     clockMode: ClockHandlingMode,
+    islandState: IslandUiState,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -207,6 +217,10 @@ private fun OverlayStatusCard(
                     "Cutout (${cutout.source.name}): " +
                         "X=${cutout.centerXPx.toInt()}px Y=${cutout.centerYPx.toInt()}px " +
                         "R=${cutout.radiusPx.toInt()}px",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                text = "State: ${islandState.visualState.name}  •  Queue: ${islandState.queuedEvents.size}",
                 style = MaterialTheme.typography.bodySmall,
             )
             Text("Clock mode: ${clockMode.name}", style = MaterialTheme.typography.bodySmall)
@@ -244,41 +258,62 @@ private fun ServiceAndPermissionControls(
 
 @Composable
 private fun CapsulePreviewControls(
-    overlayController: OverlayController,
+    stateMachine: IslandStateMachine,
     onToggleClockMode: () -> Unit,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalButton(
             onClick = {
-                overlayController.updateContent(
-                    CapsuleRenderModel(
-                        visualState = IslandVisualState.COMPACT,
-                        title = "Ocaps Preview",
-                        badgeText = "90Hz",
-                        iconKey = CapsuleIconKey.CAPSULE,
+                stateMachine.submit(
+                    IslandEvent(
+                        id = "demo_notif",
+                        type = IslandEventType.NOTIFICATION,
+                        ttlMs = 6000L,
+                        payload =
+                            IslandPayload.Notification(
+                                packageName = "io.github.owner.ocaps",
+                                appName = "Ocaps",
+                                title = "Message preview",
+                                subtitle = "Tap pill to expand or swipe up to dismiss",
+                            ),
+                        actions =
+                            listOf(
+                                IslandAction("dismiss", "Dismiss", ActionIconKey.DISMISS, isPrimary = true),
+                            ),
                     ),
                 )
             },
             modifier = Modifier.weight(1f),
         ) {
-            Text("Compact")
+            Text("Notify")
         }
         FilledTonalButton(
             onClick = {
-                overlayController.updateContent(
-                    CapsuleRenderModel(
-                        visualState = IslandVisualState.EXPANDED,
-                        title = "OPPO A76 Capsule",
-                        subtitle = "Top-left punch-hole aligned",
-                        badgeText = "Active",
-                        progressFraction = 0.65f,
-                        actions = listOf(CapsuleActionItem("dismiss", "Collapse", CapsuleIconKey.DISMISS)),
+                stateMachine.submit(
+                    IslandEvent(
+                        id = "demo_media",
+                        type = IslandEventType.MEDIA,
+                        ttlMs = null,
+                        payload =
+                            IslandPayload.Media(
+                                packageName = "io.github.owner.ocaps",
+                                title = "90Hz Capsule",
+                                subtitle = "OPPO A76 Audio Demo",
+                                isPlaying = true,
+                                positionMs = 45_000L,
+                                durationMs = 180_000L,
+                            ),
+                        actions =
+                            listOf(
+                                IslandAction("media_pause", "Pause", ActionIconKey.PAUSE, isPrimary = true),
+                                IslandAction("dismiss", "Hide", ActionIconKey.DISMISS),
+                            ),
                     ),
                 )
             },
             modifier = Modifier.weight(1f),
         ) {
-            Text("Expanded")
+            Text("Media")
         }
         OutlinedButton(onClick = onToggleClockMode, modifier = Modifier.weight(1f)) {
             Text("Clock")

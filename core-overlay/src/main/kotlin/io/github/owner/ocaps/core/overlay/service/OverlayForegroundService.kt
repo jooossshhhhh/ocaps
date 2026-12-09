@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.owner.ocaps.core.overlay.R
 import io.github.owner.ocaps.core.overlay.autohide.AutoHideMonitor
+import io.github.owner.ocaps.core.overlay.bridge.StateMachineOverlayBridge
 import javax.inject.Inject
 
 /**
@@ -31,6 +32,9 @@ import javax.inject.Inject
 class OverlayForegroundService : Service() {
     @Inject
     lateinit var overlayController: OverlayController
+
+    @Inject
+    lateinit var stateMachineBridge: StateMachineOverlayBridge
 
     @Inject
     lateinit var autoHideMonitor: AutoHideMonitor
@@ -68,6 +72,7 @@ class OverlayForegroundService : Service() {
         autoHideMonitor.updateLandscape(
             resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
         )
+        stateMachineBridge.start()
         overlayController.start()
     }
 
@@ -104,6 +109,7 @@ class OverlayForegroundService : Service() {
 
     override fun onDestroy() {
         unregisterListeners()
+        stateMachineBridge.stop()
         overlayController.stop()
         super.onDestroy()
     }
