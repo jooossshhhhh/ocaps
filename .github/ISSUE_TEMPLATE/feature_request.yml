@@ -1,0 +1,26 @@
+name: Feature Request
+description: Suggest an improvement or new capsule capability for Ocaps
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem or use case does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe how the capsule or settings UI should behave.
+    validations:
+      required: true
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Constraints check
+      options:
+        - label: This feature can work strictly offline (no INTERNET permission).
+          required: true
+

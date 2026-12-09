@@ -1,0 +1,66 @@
+name: Bug Report
+description: Report a crash, rendering glitch, or OEM issue with Ocaps
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue with Ocaps! Please fill out the device details below so we can reproduce it accurately.
+  - type: input
+    id: device_model
+    attributes:
+      label: Device Model
+      description: e.g. OPPO A76 (CPH2375)
+      placeholder: OPPO A76
+    validations:
+      required: true
+  - type: input
+    id: coloros_version
+    attributes:
+      label: ColorOS / OEM OS Version
+      description: e.g. ColorOS 12.1 / ColorOS 13
+      placeholder: ColorOS 12
+    validations:
+      required: true
+  - type: input
+    id: android_version
+    attributes:
+      label: Android Version
+      description: e.g. Android 11 (API 30) or Android 12 (API 31)
+      placeholder: Android 11
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: Ocaps Version
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: overlay_mode
+    attributes:
+      label: Overlay Mode
+      options:
+        - Accessibility Overlay (recommended)
+        - Application Overlay (SYSTEM_ALERT_WINDOW fallback)
+        - Unknown
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and steps to reproduce it.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Cutout Dump
+      description: Paste relevant logcat output (e.g. `adb logcat -s OcapsOverlay`) or screenshot notes. Remember Ocaps has no network access.
+      render: shell
+    validations:
+      required: true
+
