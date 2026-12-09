@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   release:
-    name: Build Signed Release APK & Publish
+    name: Build Release APK & Publish
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -33,20 +33,21 @@ jobs:
       - name: Run verification suite
         run: ./gradlew ktlintCheck detekt testDebugUnitTest :core-events:test lintDebug --no-daemon
 
-      - name: Decode release keystore from secrets
+      - name: Prepare signing keystore (secret or CI fallback)
         id: keystore
         env:
           OCAPS_KEYSTORE_BASE64: ${{ secrets.OCAPS_KEYSTORE_BASE64 }}
         run: |
-          if [ -z "$OCAPS_KEYSTORE_BASE64" ]; then
-            echo "ERROR: OCAPS_KEYSTORE_BASE64 secret is required for tagged releases."
-            exit 1
+          if [ -n "$OCAPS_KEYSTORE_BASE64" ]; then
+            KEYSTORE_FILE="${{ runner.temp }}/ocaps-release.jks"
+            printf '%s' "$OCAPS_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+            echo "path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
+            echo "mode=maintainer" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=ephemeral" >> "$GITHUB_OUTPUT"
           fi
-          KEYSTORE_FILE="${{ runner.temp }}/ocaps-release.jks"
-          printf '%s' "$OCAPS_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
-          echo "path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
 
-      - name: Build R8 signed release APK
+      - name: Build R8 release APK
         env:
           OCAPS_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
           OCAPS_KEYSTORE_PASSWORD: ${{ secrets.OCAPS_KEYSTORE_PASSWORD }}
@@ -63,21 +64,39 @@ jobs:
           fi
           echo "Verified: zero INTERNET permission in release manifest."
 
-      - name: Prepare release artifacts & changelog notes
+      - name: Package signed & checksummed release artifacts
         id: prep
         run: |
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
           OUT_DIR="${{ runner.temp }}/release-assets"
           mkdir -p "$OUT_DIR"
-          APK_SRC="app/build/outputs/apk/release/app-release.apk"
-          if [ ! -f "$APK_SRC" ]; then
-            echo "ERROR: Signed app-release.apk was not produced."
+          APK_NAME="Ocaps-${TAG}.apk"
+          SIGNED_SRC="app/build/outputs/apk/release/app-release.apk"
+          UNSIGNED_SRC="app/build/outputs/apk/release/app-release-unsigned.apk"
+
+          if [ -f "$SIGNED_SRC" ]; then
+            cp "$SIGNED_SRC" "${OUT_DIR}/${APK_NAME}"
+            SIGNING_NOTE="Signed with the repository maintainer release keystore."
+          elif [ -f "$UNSIGNED_SRC" ]; then
+            cp "$UNSIGNED_SRC" "${OUT_DIR}/Ocaps-${TAG}-unsigned.apk"
+            BUILD_TOOLS_DIR=$(ls -d "${ANDROID_HOME}/build-tools"/* | sort -V | tail -n 1)
+            TEMP_KS="${{ runner.temp }}/ephemeral-release.jks"
+            keytool -genkeypair -v -keystore "$TEMP_KS" -storepass ocaps-ci \
+              -alias ocaps-ci -keypass ocaps-ci -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Ocaps Community Release, OU=Android, O=Ocaps, L=Manila, C=PH"
+            "${BUILD_TOOLS_DIR}/zipalign" -f -p 4 "$UNSIGNED_SRC" "${{ runner.temp }}/aligned.apk"
+            "${BUILD_TOOLS_DIR}/apksigner" sign --ks "$TEMP_KS" --ks-pass pass:ocaps-ci \
+              --ks-key-alias ocaps-ci --ks-key-pass pass:ocaps-ci \
+              --out "${OUT_DIR}/${APK_NAME}" "${{ runner.temp }}/aligned.apk"
+            rm -f "$TEMP_KS" "${{ runner.temp }}/aligned.apk"
+            SIGNING_NOTE="Built with R8 minification and signed with an automated CI release key (add OCAPS_KEYSTORE_* repository secrets for persistent maintainer signing across updates)."
+          else
+            echo "ERROR: No release APK produced."
             exit 1
           fi
-          APK_NAME="Ocaps-${TAG}.apk"
-          cp "$APK_SRC" "${OUT_DIR}/${APK_NAME}"
-          (cd "$OUT_DIR" && sha256sum "$APK_NAME" > "${APK_NAME}.sha256")
+
+          (cd "$OUT_DIR" && sha256sum *.apk > "Ocaps-${TAG}-checksums.sha256")
 
           NOTES_FILE="${{ runner.temp }}/release-notes.md"
           awk -v ver="$VERSION" '
@@ -88,8 +107,16 @@ jobs:
           if [ ! -s "$NOTES_FILE" ]; then
             cp CHANGELOG.md "$NOTES_FILE"
           fi
-          echo "apk=${OUT_DIR}/${APK_NAME}" >> "$GITHUB_OUTPUT"
-          echo "sha=${OUT_DIR}/${APK_NAME}.sha256" >> "$GITHUB_OUTPUT"
+          {
+            echo ""
+            echo "---"
+            echo "### Installation & Signing"
+            echo "- Download \`${APK_NAME}\` and install on your OPPO A76 (Android 11+ / \`minSdk 30\`)."
+            echo "- ${SIGNING_NOTE}"
+            echo "- Strictly offline: verified zero \`INTERNET\` permission in the merged release manifest."
+          } >> "$NOTES_FILE"
+
+          echo "dir=${OUT_DIR}" >> "$GITHUB_OUTPUT"
           echo "notes=${NOTES_FILE}" >> "$GITHUB_OUTPUT"
 
       - name: Clean up temporary keystore
@@ -99,9 +126,8 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: "Ocaps ${{ github.ref_name }}"
+          name: "Ocaps ${GITHUB_REF_NAME}"
           body_path: ${{ steps.prep.outputs.notes }}
           files: |
-            ${{ steps.prep.outputs.apk }}
-            ${{ steps.prep.outputs.sha }}
-
+            ${{ steps.prep.outputs.dir }}/*.apk
+            ${{ steps.prep.outputs.dir }}/*.sha256

@@ -2,7 +2,17 @@
 
 Open-source, strictly offline Android overlay app (written in Kotlin & Jetpack Compose) built first for the **OPPO A76**, wrapping its top-left punch-hole front camera in a lightweight capsule notification pill.
 
-> **Inspired by** modern camera-cutout capsule interfaces. See the [Trademark Notice](#trademark--legal-notice) below.
+> **Inspired by** modern camera-cutout capsule interfaces. See the [License & Trademark Disclaimer](#license--trademark-disclaimer) below.
+
+---
+
+## Download
+
+Prebuilt APKs and release notes are published on [GitHub Releases](https://github.com/jooossshhhhh/ocaps/releases).
+
+```bash
+git clone https://github.com/jooossshhhhh/ocaps.git
+```
 
 ---
 
@@ -72,10 +82,12 @@ Ocaps is **100% offline** — it does **not** declare `android.permission.INTERN
 ```
 
 ### Install on OPPO A76 via ADB
+1. Download the latest `Ocaps-v*.apk` from [GitHub Releases](https://github.com/jooossshhhhh/ocaps/releases) or build it locally (`./gradlew assembleDebug`).
+2. Install via ADB (or sideload directly on the phone):
 ```bash
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
-Then open **Ocaps** and follow the in-app **Setup Wizard** (grant Accessibility Overlay or Overlay fallback, Notification Access, Battery "No restrictions", ColorOS Auto-start, and lock Ocaps in Recents).
+3. Open **Ocaps** and follow the in-app **Setup Wizard** (grant Accessibility Overlay or Overlay fallback, Notification Access, Battery "No restrictions", ColorOS Auto-start, and lock Ocaps in Recents).
 
 ---
 
