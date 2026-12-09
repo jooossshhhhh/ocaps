@@ -1,6 +1,8 @@
 package io.github.owner.ocaps.core.overlay.bridge
 
+import io.github.owner.ocaps.core.events.IslandEventType
 import io.github.owner.ocaps.core.events.IslandStateMachine
+import io.github.owner.ocaps.core.events.IslandVisualState
 import io.github.owner.ocaps.core.events.TypedActionHandler
 import io.github.owner.ocaps.core.overlay.service.OverlayController
 import kotlinx.coroutines.CoroutineScope
@@ -32,7 +34,17 @@ class StateMachineOverlayBridge
             if (bridgeJob != null) return
 
             overlayController.setInteractionCallbacks(
-                onTap = { stateMachine.onTap() },
+                onTap = {
+                    val current = stateMachine.state.value
+                    val active = current.activeEvent
+                    if (current.visualState == IslandVisualState.EXPANDED &&
+                        active?.type == IslandEventType.NOTIFICATION
+                    ) {
+                        stateMachine.onAction("open")
+                    } else {
+                        stateMachine.onTap()
+                    }
+                },
                 onLongPress = { stateMachine.onLongPress() },
                 onSwipeDismiss = { stateMachine.onSwipeUpDismiss() },
                 onAction = { item -> stateMachine.onAction(item.id) },

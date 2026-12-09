@@ -19,6 +19,7 @@ import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.AndroidEntryPoint
+import io.github.owner.ocaps.core.events.FeatureMonitor
 import io.github.owner.ocaps.core.overlay.R
 import io.github.owner.ocaps.core.overlay.autohide.AutoHideMonitor
 import io.github.owner.ocaps.core.overlay.bridge.StateMachineOverlayBridge
@@ -38,6 +39,9 @@ class OverlayForegroundService : Service() {
 
     @Inject
     lateinit var autoHideMonitor: AutoHideMonitor
+
+    @Inject
+    lateinit var featureMonitors: Set<@JvmSuppressWildcards FeatureMonitor>
 
     private var displayListenerRegistered = false
     private var lockReceiverRegistered = false
@@ -74,6 +78,7 @@ class OverlayForegroundService : Service() {
         )
         stateMachineBridge.start()
         overlayController.start()
+        featureMonitors.forEach { it.start() }
     }
 
     override fun onStartCommand(
@@ -92,6 +97,7 @@ class OverlayForegroundService : Service() {
             else -> {
                 startAsForeground()
                 overlayController.reattachOrUpdate()
+                featureMonitors.forEach { it.refresh() }
             }
         }
         return START_STICKY
@@ -109,6 +115,7 @@ class OverlayForegroundService : Service() {
 
     override fun onDestroy() {
         unregisterListeners()
+        featureMonitors.forEach { it.stop() }
         stateMachineBridge.stop()
         overlayController.stop()
         super.onDestroy()

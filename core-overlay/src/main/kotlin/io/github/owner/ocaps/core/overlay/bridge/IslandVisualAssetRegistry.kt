@@ -1,6 +1,7 @@
 package io.github.owner.ocaps.core.overlay.bridge
 
 import android.graphics.Bitmap
+import io.github.owner.ocaps.core.events.IslandAssetSink
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,12 +18,19 @@ import javax.inject.Singleton
 @Singleton
 class IslandVisualAssetRegistry
     @Inject
-    constructor() {
+    constructor() : IslandAssetSink {
         private val bitmapStore = ConcurrentHashMap<String, Bitmap>()
         private val _version = MutableStateFlow(0L)
         val version: StateFlow<Long> = _version.asStateFlow()
 
-        fun putBitmap(
+        override fun putBitmap(
+            eventId: String,
+            bitmap: Any?,
+        ) {
+            putTypedBitmap(eventId, bitmap as? Bitmap)
+        }
+
+        fun putTypedBitmap(
             eventId: String,
             bitmap: Bitmap?,
         ) {
@@ -39,7 +47,7 @@ class IslandVisualAssetRegistry
 
         fun getBitmap(eventId: String?): Bitmap? = eventId?.let { bitmapStore[it] }?.takeUnless { it.isRecycled }
 
-        fun remove(eventId: String) {
+        override fun remove(eventId: String) {
             if (bitmapStore.remove(eventId) != null) {
                 _version.update { it + 1L }
             }
