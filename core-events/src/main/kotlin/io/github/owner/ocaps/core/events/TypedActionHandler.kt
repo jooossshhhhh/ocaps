@@ -12,4 +12,6 @@ interface TypedActionHandler {
         event: IslandEvent,
         actionId: String,
     ): Boolean
+
+    fun handleCommand(command: IslandActionCommand): Boolean = handle(command.event, command.actionId)
 }

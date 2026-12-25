@@ -9,12 +9,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.lang.ref.WeakReference
+import java.util.Collections
+import java.util.WeakHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * Primary [OverlayHost] backed by [AccessibilityService] using `TYPE_ACCESSIBILITY_OVERLAY`
  * so the capsule can render directly over the status bar and top-left camera hole on ColorOS.
+ * Supports multiple concurrent overlay windows (draw canvas + touch target).
  */
 @Singleton
 class AccessibilityOverlayHost
@@ -26,26 +29,30 @@ class AccessibilityOverlayHost
         override val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
 
         private var serviceRef: WeakReference<AccessibilityService>? = null
-        private var attachedViewRef: WeakReference<View>? = null
+        private val attachedViews: MutableSet<View> = Collections.newSetFromMap(WeakHashMap())
 
-        /**
-         * Binds an active [AccessibilityService] instance from `onServiceConnected`.
-         */
         fun bindService(service: AccessibilityService) {
             serviceRef = WeakReference(service)
             _isReady.value = true
         }
 
-        /**
-         * Unbinds the [AccessibilityService] and detaches any active overlay view.
-         */
         fun unbindService(service: AccessibilityService) {
             if (serviceRef?.get() === service) {
-                attachedViewRef?.get()?.let { detach(it) }
+                attachedViews.toList().forEach { detach(it) }
+                attachedViews.clear()
                 serviceRef = null
                 _isReady.value = false
             }
         }
+
+        /**
+         * Performs an Android global accessibility action (such as locking the screen or taking a screenshot)
+         * triggered from the expanded Idle Quick Panel.
+         */
+        fun performGlobalAction(action: Int): Boolean =
+            runCatching {
+                serviceRef?.get()?.performGlobalAction(action) == true
+            }.getOrDefault(false)
 
         override fun attach(
             view: View,
@@ -63,7 +70,7 @@ class AccessibilityOverlayHost
                 } else {
                     windowManager.addView(view, a11yParams)
                 }
-                attachedViewRef = WeakReference(view)
+                attachedViews.add(view)
                 true
             }.onFailure { err ->
                 Log.w(TAG, "Failed to attach accessibility overlay", err)
@@ -98,9 +105,7 @@ class AccessibilityOverlayHost
             }.onFailure { err ->
                 Log.w(TAG, "Failed to detach accessibility overlay", err)
             }
-            if (attachedViewRef?.get() === view) {
-                attachedViewRef = null
-            }
+            attachedViews.remove(view)
         }
 
         private fun currentWindowManager(): WindowManager? {

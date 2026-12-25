@@ -6,13 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-### Planned (v0.2+ Roadmap)
-- Live voice calls via `InCallService` (duration timer, mute/speaker, accept/decline actions)
-- Turn-by-turn navigation compact & expanded cards
-- Bluetooth audio accessory connection popups
+### Planned
+- Full `InCallService` dialer controls (mute/speaker/hold)
 - Microphone/camera privacy indicator integration
-- Screen-recording and personal hotspot status pills
-- Extensible custom user widgets
+- Personal hotspot status pill & custom capsule widgets
+
+## [0.2.0] - 2026-12-26
+
+Major UI, menu, and OPPO A76 punch-hole alignment overhaul — 100% clean-room Apache-2.0 and strictly offline (zero `INTERNET` permission).
+
+### Added
+- **OPPO A76 (CPH2375) 4-Tier Precision Punch-Hole Engine**:
+  - Added API 31+ `DisplayCutout.cutoutPath` tight lens bounds extraction, Oplus/ColorOS `ro.oplus.display.screenhole.positon` hardware property parsing, bottom-aligned circular correction for `boundingRectTop` (`top == 0`), and a DPI-independent `720×1612` OPPO A76 fallback profile (`cx=70px, cy=48px, r=22px`).
+  - Added **Position & Size Studio** with a live red alignment ring + crosshair directly over the top-left punch hole, `0.1 dp` steppers, one-tap **OPPO A76 Preset**, and **OPPO A76 Cutout Diagnostics** telemetry screen.
+- **4-Tab Companion App UI Redesign**:
+  - New floating pill bottom navigation bar (**Home**, **Features**, **Appearance**, **About**) with Material You Dynamic Color, Aurora Dark, AMOLED Black, and Clean Light themes, grouped rounded cards, colored category icon tiles, and global **Settings Search**.
+  - Live interactive **OPPO A76 Top-Left Capsule Preview** pinned across Home and Appearance screens.
+  - **Try It — Demo Lab** (12 one-tap live capsule demos including Direct Reply, Waves/Vinyl Music, Dual-Activity Bubble, SuperVOOC charging, Silent shake, Calls, Downloads, Navigation, Alarm, and Flashlight).
+- **Redesigned Capsule Overlay, Dual-Activity Bubble & Gestures**:
+  - Jitter-free two-window overlay architecture (full-width non-touchable draw band + synchronized touch window during Idle/Compact, tight interactive window for Expanded/Reply cards).
+  - **Right-Side Secondary Activity Bubble** anchored cleanly to the right of the top-left OPPO A76 pill with tap-to-swap support.
+  - **Waves & Classic Media Player** with optional spinning vinyl artwork, dominant album-art color extraction, interactive seekbar, and 30/60/90Hz animated equalizer.
+  - **Expanded Idle Quick Panel** (clock, date, battery, quick 5m timer, stopwatch, flashlight toggle + Android 13+ brightness slider, sound mode cycle, DND toggle, and screen lock).
+  - Configurable tap, double-tap, long-press, pull-down expand, swipe-up dismiss, horizontal swipe track skip, **"Cards Below Status Bar"** placement, Frosted Glass material, borders, halo glow, and active schedule hours.
+- **Expanded Offline Features & Diagnostics**:
+  - Inline **Direct Reply (`RemoteInput`)** and **Mark as Read** notification buttons, duplicate skipping, and **Notification Filter Log** ("Why Didn't It Show?").
+  - Ongoing **Downloads** progress ring, **Navigation** turn-by-turn card, **Screen Recording** indicator, optional **Phone Call** state card, and offline **System Events** (Wi-Fi, Bluetooth headphones + battery %, Ring/Vibrate/Silent shake, DND, Airplane Mode, USB).
 
 ## [0.1.0] - 2026-12-09
 

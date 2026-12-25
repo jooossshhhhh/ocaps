@@ -251,4 +251,38 @@ class IslandStateMachineTest {
                 .shouldContainExactly("normal")
             machine.clearAll()
         }
+
+    @Test
+    fun `swapping active with secondary bubble promotes secondary event and tracks notification history`() =
+        runTest {
+            val machine = createMachine()
+            val media = mediaEvent("media_primary")
+            val notif = notifEvent("notif_primary", ttlMs = 10_000L)
+
+            machine.submit(media)
+            machine.submit(notif)
+
+            machine.state.value.activeEvent
+                ?.id shouldBe "notif_primary"
+            machine.state.value.secondaryEvent
+                ?.id shouldBe "media_primary"
+            machine.state.value.notificationHistory
+                .map { it.id }
+                .shouldContainExactly("notif_primary")
+
+            machine.swapActiveWithSecondary(expandAfterSwap = true)
+            machine.state.value.activeEvent
+                ?.id shouldBe "media_primary"
+            machine.state.value.secondaryEvent
+                ?.id shouldBe "notif_primary"
+            machine.state.value.visualState shouldBe IslandVisualState.EXPANDED
+
+            machine.clearAll()
+            machine.toggleIdleExpanded()
+            machine.state.value.idlePanelExpanded shouldBe true
+            machine.state.value.visualState shouldBe IslandVisualState.EXPANDED
+            machine.collapse()
+            machine.state.value.idlePanelExpanded shouldBe false
+            machine.state.value.visualState shouldBe IslandVisualState.IDLE
+        }
 }

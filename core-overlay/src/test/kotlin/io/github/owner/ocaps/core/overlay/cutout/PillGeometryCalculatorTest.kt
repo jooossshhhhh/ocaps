@@ -160,4 +160,52 @@ class PillGeometryCalculatorTest {
         rotated270.centerXPx.shouldBeWithinPercentageOf(1564f, 0.01)
         rotated270.centerYPx.shouldBeWithinPercentageOf(54f, 0.01)
     }
+
+    @Test
+    fun `secondary activity bubble spawns cleanly to the right of top-left compact pill`() {
+        val spec =
+            PillGeometryCalculator.calculate(
+                cutout = oppoA76Cutout,
+                visualState = IslandVisualState.COMPACT,
+                paddingPx = 6f,
+                compactContentWidthPx = 180f,
+                expandedWidthPx = 640f,
+                expandedHeightPx = 220f,
+                quickActionsHeightPx = 170f,
+                expandedCornerRadiusPx = 42f,
+                clockHandlingMode = ClockHandlingMode.OVERLAP,
+                clockReserveWidthPx = 78f,
+                screenEdgeMarginPx = 18f,
+                hasSecondaryBubble = true,
+                bubbleGapPx = 12f,
+            )
+
+        spec.hasSecondaryBubble shouldBe true
+        spec.bubbleSizePx shouldBe spec.heightPx
+        (spec.bubbleLeftPx >= spec.rightPx + 11.9f) shouldBe true
+        (spec.bubbleLeftPx + spec.bubbleSizePx <= 720f - 18f) shouldBe true
+    }
+
+    @Test
+    fun `expanded card below status bar centers horizontally beneath cutout strip`() {
+        val spec =
+            PillGeometryCalculator.calculate(
+                cutout = oppoA76Cutout,
+                visualState = IslandVisualState.EXPANDED,
+                paddingPx = 6f,
+                compactContentWidthPx = 140f,
+                expandedWidthPx = 640f,
+                expandedHeightPx = 240f,
+                quickActionsHeightPx = 170f,
+                expandedCornerRadiusPx = 42f,
+                clockHandlingMode = ClockHandlingMode.OVERLAP,
+                clockReserveWidthPx = 78f,
+                screenEdgeMarginPx = 18f,
+                expandBelowStatusBar = true,
+            )
+
+        spec.isBelowStatusBar shouldBe true
+        (spec.topPx > oppoA76Cutout.centerYPx + oppoA76Cutout.radiusPx) shouldBe true
+        spec.contentStartInPillXPx shouldBe 0f
+    }
 }

@@ -11,12 +11,14 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.lang.ref.WeakReference
+import java.util.Collections
+import java.util.WeakHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * Fallback [OverlayHost] using `TYPE_APPLICATION_OVERLAY` via `SYSTEM_ALERT_WINDOW`.
+ * Supports multiple concurrent overlay windows (draw canvas + touch target).
  */
 @Singleton
 class WindowOverlayHost
@@ -30,21 +32,14 @@ class WindowOverlayHost
         override val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
 
         private var windowContext: Context? = null
-        private var attachedViewRef: WeakReference<View>? = null
+        private val attachedViews: MutableSet<View> = Collections.newSetFromMap(WeakHashMap())
 
-        /**
-         * Re-evaluates `Settings.canDrawOverlays` permission state.
-         */
         fun refreshPermissionState(): Boolean {
             val granted = Settings.canDrawOverlays(context)
             _isReady.value = granted
             return granted
         }
 
-        /**
-         * Provides a display-aware [Context] (`WindowContext` on API 30+) suitable for creating
-         * and hosting overlay views without a host Activity.
-         */
         fun overlayContext(): Context {
             windowContext?.let { return it }
             val displayManager = context.getSystemService(DisplayManager::class.java)
@@ -78,7 +73,7 @@ class WindowOverlayHost
                 } else {
                     windowManager.addView(view, appOverlayParams)
                 }
-                attachedViewRef = WeakReference(view)
+                attachedViews.add(view)
                 true
             }.onFailure { err ->
                 Log.w(TAG, "Failed to attach application overlay", err)
@@ -113,9 +108,7 @@ class WindowOverlayHost
             }.onFailure { err ->
                 Log.w(TAG, "Failed to detach application overlay", err)
             }
-            if (attachedViewRef?.get() === view) {
-                attachedViewRef = null
-            }
+            attachedViews.remove(view)
         }
 
         private companion object {

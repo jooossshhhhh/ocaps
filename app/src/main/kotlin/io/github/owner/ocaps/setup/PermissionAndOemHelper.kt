@@ -21,7 +21,7 @@ import io.github.owner.ocaps.feature.notifications.OcapsNotificationListenerServ
 
 /**
  * Snapshot of runtime permissions, system service bindings, and battery optimization exemptions
- * required by Ocaps on the OPPO A76 (ColorOS / Android 11+).
+ * required or optionally used by Ocaps on the OPPO A76 (ColorOS / Android 11+).
  */
 data class PermissionStatusSnapshot(
     val accessibilityEnabled: Boolean = false,
@@ -29,6 +29,8 @@ data class PermissionStatusSnapshot(
     val notificationAccessEnabled: Boolean = false,
     val postNotificationsGranted: Boolean = true,
     val ignoringBatteryOptimizations: Boolean = false,
+    val bluetoothGranted: Boolean = true,
+    val phoneStateGranted: Boolean = false,
 ) {
     val hasAnyOverlayHost: Boolean
         get() = accessibilityEnabled || overlayEnabled
@@ -38,6 +40,15 @@ data class PermissionStatusSnapshot(
 
     val isFullyReadyForColorOs: Boolean
         get() = isCoreSetupReady && postNotificationsGranted && ignoringBatteryOptimizations
+
+    val missingEssentialCount: Int
+        get() =
+            listOf(
+                !hasAnyOverlayHost,
+                !notificationAccessEnabled,
+                !postNotificationsGranted,
+                !ignoringBatteryOptimizations,
+            ).count { it }
 }
 
 /**
@@ -54,6 +65,12 @@ object PermissionAndOemHelper {
             context
                 .getSystemService(PowerManager::class.java)
                 ?.isIgnoringBatteryOptimizations(context.packageName) == true
+        val bluetooth = hasBluetoothConnectPermission(context)
+        val phoneState =
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_PHONE_STATE,
+            ) == PackageManager.PERMISSION_GRANTED
 
         return PermissionStatusSnapshot(
             accessibilityEnabled = accessibility,
@@ -61,6 +78,8 @@ object PermissionAndOemHelper {
             notificationAccessEnabled = notifications,
             postNotificationsGranted = postNotifications,
             ignoringBatteryOptimizations = batteryUnrestricted,
+            bluetoothGranted = bluetooth,
+            phoneStateGranted = phoneState,
         )
     }
 
@@ -105,11 +124,7 @@ object PermissionAndOemHelper {
     fun openAccessibilitySettings(context: Context): Boolean =
         launchFirstResolved(
             context = context,
-            candidates =
-                listOf(
-                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
-                    appDetailsIntent(context),
-                ),
+            candidates = listOf(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), appDetailsIntent(context)),
         )
 
     fun openOverlaySettings(context: Context): Boolean =
@@ -117,10 +132,7 @@ object PermissionAndOemHelper {
             context = context,
             candidates =
                 listOf(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        "package:${context.packageName}".toUri(),
-                    ),
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri()),
                     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
                     appDetailsIntent(context),
                 ),
@@ -130,10 +142,7 @@ object PermissionAndOemHelper {
         val component = ComponentName(context, OcapsNotificationListenerService::class.java)
         val detailIntent =
             Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).apply {
-                putExtra(
-                    Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
-                    component.flattenToString(),
-                )
+                putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component.flattenToString())
             }
         return launchFirstResolved(
             context = context,
@@ -164,26 +173,27 @@ object PermissionAndOemHelper {
             context = context,
             candidates =
                 colorOsBatteryIntents() +
-                    listOf(
-                        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
-                        appDetailsIntent(context),
-                    ),
+                    listOf(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), appDetailsIntent(context)),
         )
 
     fun openColorOsAutoStartSettings(context: Context): Boolean =
         launchFirstResolved(
             context = context,
-            candidates =
-                colorOsAutoStartIntents() +
-                    listOf(appDetailsIntent(context)),
+            candidates = colorOsAutoStartIntents() + listOf(appDetailsIntent(context)),
         )
 
     fun openAppDetailsSettings(context: Context): Boolean =
         launchFirstResolved(
             context = context,
+            candidates = listOf(appDetailsIntent(context), Intent(Settings.ACTION_SETTINGS)),
+        )
+
+    fun openDndAccessSettings(context: Context): Boolean =
+        launchFirstResolved(
+            context = context,
             candidates =
                 listOf(
-                    appDetailsIntent(context),
+                    Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
                     Intent(Settings.ACTION_SETTINGS),
                 ),
         )
@@ -210,9 +220,7 @@ object PermissionAndOemHelper {
         context: Context,
         candidates: List<Intent>,
         launcher: (Intent) -> Unit = { intent ->
-            if (context !is Activity) {
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
+            if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
         },
     ): Boolean = candidates.any { intent -> tryStartIntent(intent, launcher) }
@@ -228,11 +236,18 @@ private fun hasPostNotificationsPermission(context: Context): Boolean =
         NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
+private fun hasBluetoothConnectPermission(context: Context): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.BLUETOOTH_CONNECT,
+        ) == PackageManager.PERMISSION_GRANTED
+    } else {
+        true
+    }
+
 private fun appDetailsIntent(context: Context): Intent =
-    Intent(
-        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-        "package:${context.packageName}".toUri(),
-    )
+    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
 
 private fun tryStartIntent(
     intent: Intent,

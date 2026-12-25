@@ -49,6 +49,7 @@ object MediaStateFormatter {
     fun isPlaybackEndedState(state: Int): Boolean =
         state == PlaybackState.STATE_NONE || state == PlaybackState.STATE_STOPPED
 
+    @Suppress("LongParameterList")
     fun buildMediaEvent(
         packageName: String,
         title: String,
@@ -56,6 +57,7 @@ object MediaStateFormatter {
         isPlaying: Boolean,
         positionMs: Long,
         durationMs: Long,
+        accentColorArgb: Long = 0xFF38BDF8L,
     ): IslandEvent {
         val badge =
             if (durationMs > 0L) {
@@ -85,6 +87,7 @@ object MediaStateFormatter {
                     positionMs = positionMs,
                     durationMs = durationMs,
                     badgeText = badge,
+                    accentColorArgb = accentColorArgb,
                 ),
             actions =
                 listOf(

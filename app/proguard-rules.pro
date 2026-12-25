@@ -5,6 +5,7 @@
 
 # Preserve Kotlin coroutines & metadata
 -dontwarn kotlinx.coroutines.**
+-dontwarn android.os.SystemProperties
 
 # Preserve Hilt / Dagger entrypoints and services
 -keep class * extends android.app.Service { *; }

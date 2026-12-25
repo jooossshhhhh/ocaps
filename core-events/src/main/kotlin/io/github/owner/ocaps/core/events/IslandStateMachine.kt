@@ -30,14 +30,22 @@ data class IslandUiState(
     val visualState: IslandVisualState = IslandVisualState.IDLE,
     val activeEvent: IslandEvent? = null,
     val queuedEvents: List<IslandEvent> = emptyList(),
-)
+    val notificationHistory: List<IslandEvent> = emptyList(),
+    val idlePanelExpanded: Boolean = false,
+) {
+    /** Secondary activity surfaced as a circular bubble to the right of the OPPO A76 capsule. */
+    val secondaryEvent: IslandEvent?
+        get() = queuedEvents.firstOrNull { it.id != activeEvent?.id }
+}
 
 /**
- * Command dispatched when the user taps an action button inside the capsule.
+ * Command dispatched when the user taps an action button or submits an inline reply inside the capsule.
  */
 data class IslandActionCommand(
     val event: IslandEvent,
     val actionId: String,
+    val replyText: String? = null,
+    val seekFraction: Float? = null,
 )
 
 /**
@@ -49,16 +57,19 @@ fun interface IslandActionHandler {
         event: IslandEvent,
         actionId: String,
     ): Boolean
+
+    fun handleCommand(command: IslandActionCommand): Boolean = handle(command.event, command.actionId)
 }
 
 /**
  * Single authoritative state machine coordinating all capsule events across Ocaps.
  *
  * Features submit [IslandEvent]s into this class and never interact with the overlay UI directly.
- * Supports priority preemption, resume-queueing for preempted persistent/unexpired events,
- * automatic TTL expiration, and user gestures (tap, long-press, swipe-up dismiss).
+ * Supports priority preemption, dual-activity swapping (secondary bubble), resume-queueing,
+ * bounded notification history, inline replies, automatic TTL expiration, and user gestures.
  */
 @Singleton
+@Suppress("TooManyFunctions")
 class IslandStateMachine(
     private val clock: IslandClock = IslandClock { System.currentTimeMillis() },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
@@ -82,8 +93,10 @@ class IslandStateMachine(
 
     private val lock = Any()
     private val queue = ArrayList<QueuedEntry>()
+    private val history = ArrayDeque<IslandEvent>()
     private var activeEntry: QueuedEntry? = null
     private var visualState: IslandVisualState = IslandVisualState.IDLE
+    private var idlePanelExpanded: Boolean = false
     private var sequenceCounter: Long = 0L
     private var expiryJob: Job? = null
 
@@ -104,6 +117,9 @@ class IslandStateMachine(
             val now = clock.nowMs()
             pruneExpiredLocked(now)
             val resolvedEvent = if (event.createdAtMs == 0L) event.copy(createdAtMs = now) else event
+            if (resolvedEvent.type == IslandEventType.NOTIFICATION) {
+                recordNotificationHistoryLocked(resolvedEvent)
+            }
             val newEntry =
                 QueuedEntry(
                     event = resolvedEvent,
@@ -111,6 +127,7 @@ class IslandStateMachine(
                     sequence = ++sequenceCounter,
                 )
 
+            idlePanelExpanded = false
             val current = activeEntry
             when {
                 current == null -> {
@@ -119,7 +136,6 @@ class IslandStateMachine(
                 }
 
                 current.event.id == resolvedEvent.id -> {
-                    // In-place update preserves user expansion/quick-action focus.
                     activeEntry = newEntry
                     if (visualState == IslandVisualState.HIDDEN || visualState == IslandVisualState.IDLE) {
                         visualState = IslandVisualState.COMPACT
@@ -157,8 +173,15 @@ class IslandStateMachine(
      */
     fun dismissActive() {
         synchronized(lock) {
-            val currentId = activeEntry?.event?.id ?: return
-            removeLocked(currentId)
+            if (activeEntry == null) {
+                if (idlePanelExpanded) {
+                    idlePanelExpanded = false
+                    visualState = IslandVisualState.IDLE
+                    publishStateLocked()
+                }
+                return
+            }
+            removeLocked(activeEntry!!.event.id)
         }
     }
 
@@ -172,8 +195,44 @@ class IslandStateMachine(
     }
 
     /**
+     * Swaps the currently active activity with the secondary bubble activity and expands it.
+     */
+    fun swapActiveWithSecondary(expandAfterSwap: Boolean = true) {
+        synchronized(lock) {
+            val now = clock.nowMs()
+            pruneExpiredLocked(now)
+            val current = activeEntry ?: return
+            val next =
+                queue
+                    .filter { it.expiresAtMs == null || it.expiresAtMs > now }
+                    .maxWithOrNull(
+                        compareBy<QueuedEntry> { it.event.priority }
+                            .thenBy { it.sequence },
+                    ) ?: return
+
+            queue.remove(next)
+            enqueueOrReplaceLocked(current)
+            activeEntry = next
+            visualState = if (expandAfterSwap) IslandVisualState.EXPANDED else IslandVisualState.COMPACT
+            publishAndScheduleLocked(now)
+        }
+    }
+
+    /**
+     * Toggles the expandable idle dashboard panel when no active event is present.
+     */
+    fun toggleIdleExpanded() {
+        synchronized(lock) {
+            if (activeEntry != null) return
+            idlePanelExpanded = !idlePanelExpanded
+            visualState = if (idlePanelExpanded) IslandVisualState.EXPANDED else IslandVisualState.IDLE
+            publishStateLocked()
+        }
+    }
+
+    /**
      * Handles single tap on the capsule: toggles between [IslandVisualState.COMPACT] and
-     * [IslandVisualState.EXPANDED] (or invokes primary action if no expansion needed).
+     * [IslandVisualState.EXPANDED].
      */
     fun onTap() {
         synchronized(lock) {
@@ -205,7 +264,7 @@ class IslandStateMachine(
     }
 
     /**
-     * Handles upward swipe gesture on the capsule, dismissing the active event.
+     * Handles upward swipe gesture on the capsule, dismissing the active event or closing idle panel.
      */
     fun onSwipeUpDismiss() {
         dismissActive()
@@ -216,18 +275,30 @@ class IslandStateMachine(
      */
     fun expand() {
         synchronized(lock) {
-            if (activeEntry == null) return
+            if (activeEntry == null) {
+                idlePanelExpanded = true
+                visualState = IslandVisualState.EXPANDED
+                publishStateLocked()
+                return
+            }
             visualState = IslandVisualState.EXPANDED
             publishStateLocked()
         }
     }
 
     /**
-     * Collapses an expanded or quick-actions capsule back to compact.
+     * Collapses an expanded or quick-actions capsule back to compact (or idle).
      */
     fun collapse() {
         synchronized(lock) {
-            if (activeEntry == null) return
+            if (activeEntry == null) {
+                if (idlePanelExpanded) {
+                    idlePanelExpanded = false
+                    visualState = IslandVisualState.IDLE
+                    publishStateLocked()
+                }
+                return
+            }
             visualState = IslandVisualState.COMPACT
             publishStateLocked()
         }
@@ -236,11 +307,32 @@ class IslandStateMachine(
     /**
      * Emits an action click for [actionId] on the active event and handles built-in dismiss.
      */
-    fun onAction(actionId: String) {
+    fun onAction(
+        actionId: String,
+        replyText: String? = null,
+        seekFraction: Float? = null,
+    ) {
         val currentEvent = synchronized(lock) { activeEntry?.event } ?: return
-        _actionCommands.tryEmit(IslandActionCommand(currentEvent, actionId))
+        _actionCommands.tryEmit(
+            IslandActionCommand(
+                event = currentEvent,
+                actionId = actionId,
+                replyText = replyText,
+                seekFraction = seekFraction,
+            ),
+        )
         if (actionId == ACTION_DISMISS) {
             dismiss(currentEvent.id)
+        }
+    }
+
+    /**
+     * Clears recent notification history stored in memory.
+     */
+    fun clearNotificationHistory() {
+        synchronized(lock) {
+            history.clear()
+            publishStateLocked()
         }
     }
 
@@ -253,8 +345,17 @@ class IslandStateMachine(
             queue.forEach { _evictedEventIds.tryEmit(it.event.id) }
             activeEntry = null
             queue.clear()
+            idlePanelExpanded = false
             visualState = IslandVisualState.IDLE
             publishAndScheduleLocked(clock.nowMs())
+        }
+    }
+
+    private fun recordNotificationHistoryLocked(event: IslandEvent) {
+        history.removeAll { it.id == event.id }
+        history.addFirst(event)
+        while (history.size > MAX_HISTORY_SIZE) {
+            history.removeLast()
         }
     }
 
@@ -331,7 +432,7 @@ class IslandStateMachine(
             visualState = IslandVisualState.COMPACT
         } else {
             activeEntry = null
-            visualState = IslandVisualState.IDLE
+            visualState = if (idlePanelExpanded) IslandVisualState.EXPANDED else IslandVisualState.IDLE
         }
     }
 
@@ -342,11 +443,19 @@ class IslandStateMachine(
                     compareByDescending<QueuedEntry> { it.event.priority }
                         .thenByDescending { it.sequence },
                 ).map { it.event }
+        val resolvedVisualState =
+            when {
+                activeEntry != null -> visualState
+                idlePanelExpanded -> IslandVisualState.EXPANDED
+                else -> IslandVisualState.IDLE
+            }
         _state.value =
             IslandUiState(
-                visualState = if (activeEntry == null) IslandVisualState.IDLE else visualState,
+                visualState = resolvedVisualState,
                 activeEvent = activeEntry?.event,
                 queuedEvents = sortedQueue,
+                notificationHistory = history.toList(),
+                idlePanelExpanded = idlePanelExpanded && activeEntry == null,
             )
     }
 
@@ -375,5 +484,9 @@ class IslandStateMachine(
 
     companion object {
         const val ACTION_DISMISS = "dismiss"
+        const val ACTION_REPLY = "reply"
+        const val ACTION_MARK_READ = "mark_read"
+        const val ACTION_SEEK = "seek"
+        private const val MAX_HISTORY_SIZE = 12
     }
 }

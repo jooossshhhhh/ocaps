@@ -14,7 +14,7 @@ enum class AppFilterMode {
 }
 
 /**
- * Per-app notification filtering and priority override policy.
+ * Per-app notification filtering, display presentation, and priority override policy.
  */
 data class NotificationRules(
     val filterMode: AppFilterMode = AppFilterMode.BLOCK_LIST,
@@ -25,6 +25,14 @@ data class NotificationRules(
     val ignoreSilent: Boolean = true,
     val ignoreGroupSummaries: Boolean = true,
     val respectDoNotDisturb: Boolean = true,
+    val showActionButtons: Boolean = true,
+    val maxTextLines: Int = 3,
+    val displayDurationSec: Int = 6,
+    val skipDuplicates: Boolean = true,
+    val showFromOpenApp: Boolean = false,
+    val notificationStyle: NotificationStyleMode = NotificationStyleMode.CARD,
+    val buttonAccentArgb: Long = 0xFF00C896L,
+    val useAppIconAccent: Boolean = true,
 ) {
     /**
      * Returns true when notifications from [packageName] are permitted under the active rule set.

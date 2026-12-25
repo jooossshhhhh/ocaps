@@ -4,13 +4,19 @@ package io.github.owner.ocaps.core.overlay.cutout
  * Origin of the active camera cutout geometry.
  */
 enum class CutoutSource {
-    /** Manually aligned by the user in the calibration screen (highest precedence). */
+    /** Manually aligned by the user in Position & Size / Calibration (highest precedence). */
     USER_CALIBRATION,
 
-    /** Derived directly from Android's [android.view.DisplayCutout.getBoundingRects]. */
+    /** Tight optical lens bounds extracted from API 31+ [android.view.DisplayCutout.getCutoutPath]. */
+    SYSTEM_CUTOUT_PATH,
+
+    /** Factory hardware lens coordinates read from Oplus/ColorOS screenhole system properties. */
+    OPLUS_SYSTEM_PROPERTY,
+
+    /** Derived from Android's [android.view.DisplayCutout.getBoundingRects] (with y=0 bezel correction). */
     SYSTEM_DISPLAY_CUTOUT,
 
-    /** Default OPPO A76 top-left estimate used when OEM firmware omits cutout rects. */
+    /** Resolution-proportional OPPO A76 (CPH2375) top-left estimate when firmware omits cutout data. */
     FALLBACK_ESTIMATE,
 }
 
@@ -24,6 +30,7 @@ enum class CutoutSource {
  * @property screenHeightPx Current display height in pixels.
  * @property rotation Surface rotation constant (`Surface.ROTATION_0`..`Surface.ROTATION_270`).
  * @property source How this geometry was obtained.
+ * @property statusBarBottomPx Safe bottom edge of the status bar / cutout strip in physical pixels.
  */
 data class CutoutGeometry(
     val centerXPx: Float,
@@ -33,9 +40,26 @@ data class CutoutGeometry(
     val screenHeightPx: Int,
     val rotation: Int,
     val source: CutoutSource,
+    val statusBarBottomPx: Float = (centerYPx + radiusPx + 8f),
 ) {
     val diameterPx: Float get() = radiusPx * 2f
 }
+
+/**
+ * Live diagnostic snapshot surfaced in About -> Cutout Diagnostics for verifying OPPO A76 alignment.
+ */
+data class CutoutDiagnostics(
+    val deviceModel: String,
+    val screenWidthPx: Int,
+    val screenHeightPx: Int,
+    val densityDpi: Int,
+    val density: Float,
+    val rotation: Int,
+    val cutoutPathBounds: String,
+    val boundingRectsSummary: String,
+    val oplusPropertyRaw: String,
+    val resolvedGeometry: CutoutGeometry,
+)
 
 /**
  * User-calibrated cutout coordinates stored in portrait-orientation pixels so that
@@ -43,11 +67,11 @@ data class CutoutGeometry(
  */
 data class CutoutCalibration(
     val isCalibrated: Boolean = false,
-    val portraitCenterXPx: Float = 54f,
-    val portraitCenterYPx: Float = 48f,
-    val portraitRadiusPx: Float = 24f,
-    val referenceWidthPx: Int = 720,
-    val referenceHeightPx: Int = 1612,
+    val portraitCenterXPx: Float = OPPO_A76_CENTER_X_PX,
+    val portraitCenterYPx: Float = OPPO_A76_CENTER_Y_PX,
+    val portraitRadiusPx: Float = OPPO_A76_RADIUS_PX,
+    val referenceWidthPx: Int = OPPO_A76_REF_WIDTH_PX,
+    val referenceHeightPx: Int = OPPO_A76_REF_HEIGHT_PX,
 ) {
     /**
      * Transforms calibrated portrait coordinates into the active [rotation] and display bounds.
@@ -90,6 +114,7 @@ data class CutoutCalibration(
             screenHeightPx = screenHeightPx,
             rotation = rotation,
             source = CutoutSource.USER_CALIBRATION,
+            statusBarBottomPx = (ry + pr + 8f).coerceAtLeast(OPPO_A76_STATUS_BAR_BOTTOM_PX * scaleY),
         )
     }
 
@@ -98,6 +123,27 @@ data class CutoutCalibration(
         const val ROTATION_90 = 1
         const val ROTATION_180 = 2
         const val ROTATION_270 = 3
+
+        /** Verified OPPO A76 (CPH2375) 6.56" 720x1612 HD+ (269 PPI) portrait punch-hole reference metrics. */
+        const val OPPO_A76_REF_WIDTH_PX = 720
+        const val OPPO_A76_REF_HEIGHT_PX = 1612
+        const val OPPO_A76_CENTER_X_PX = 70f
+        const val OPPO_A76_CENTER_Y_PX = 48f
+        const val OPPO_A76_RADIUS_PX = 22f
+        const val OPPO_A76_STATUS_BAR_BOTTOM_PX = 78f
+
+        /**
+         * Returns a ready-to-apply calibration preset tuned to the OPPO A76 (CPH2375) top-left hole.
+         */
+        fun oppoA76Preset(): CutoutCalibration =
+            CutoutCalibration(
+                isCalibrated = true,
+                portraitCenterXPx = OPPO_A76_CENTER_X_PX,
+                portraitCenterYPx = OPPO_A76_CENTER_Y_PX,
+                portraitRadiusPx = OPPO_A76_RADIUS_PX,
+                referenceWidthPx = OPPO_A76_REF_WIDTH_PX,
+                referenceHeightPx = OPPO_A76_REF_HEIGHT_PX,
+            )
 
         /**
          * Converts active-rotation pixel coordinates back into canonical portrait reference pixels

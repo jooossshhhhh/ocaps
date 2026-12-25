@@ -1,5 +1,6 @@
 package io.github.owner.ocaps.core.overlay.ui
 
+import io.github.owner.ocaps.core.events.IslandEventType
 import io.github.owner.ocaps.core.events.IslandVisualState
 
 /**
@@ -10,6 +11,18 @@ data class CapsuleActionItem(
     val label: String,
     val iconKey: CapsuleIconKey,
     val isPrimary: Boolean = false,
+)
+
+/**
+ * Compact representation of a second simultaneous activity rendered in the right-side bubble.
+ */
+data class SecondaryBubbleModel(
+    val eventId: String,
+    val eventType: IslandEventType,
+    val iconKey: CapsuleIconKey,
+    val accentColorArgb: Long,
+    val badgeText: String? = null,
+    val progressFraction: Float? = null,
 )
 
 /**
@@ -28,6 +41,22 @@ enum class CapsuleIconKey {
     STOP,
     DISMISS,
     OPEN,
+    PHONE_ACCEPT,
+    PHONE_END,
+    WIFI,
+    BLUETOOTH,
+    FLASHLIGHT,
+    DOWNLOAD,
+    ALARM,
+    NAVIGATION,
+    VOLUME_OFF,
+    VOLUME_UP,
+    AIRPLANE,
+    DND,
+    USB,
+    REPLY,
+    CHECK,
+    RECORD,
 }
 
 /**
@@ -36,6 +65,7 @@ enum class CapsuleIconKey {
 data class CapsuleRenderModel(
     val visualState: IslandVisualState = IslandVisualState.IDLE,
     val eventId: String? = null,
+    val eventType: IslandEventType? = null,
     val title: String = "Ocaps Ready",
     val subtitle: String = "Tap to expand",
     val badgeText: String? = null,
@@ -44,5 +74,11 @@ data class CapsuleRenderModel(
     val progressFraction: Float? = null,
     val showWaveform: Boolean = false,
     val isPlayingWaveform: Boolean = false,
+    val shakeCapsule: Boolean = false,
+    val canReply: Boolean = false,
+    val isIdlePanel: Boolean = false,
+    val isTimerUrgent: Boolean = false,
+    val isRingProgress: Boolean = false,
+    val secondaryBubble: SecondaryBubbleModel? = null,
     val actions: List<CapsuleActionItem> = emptyList(),
 )

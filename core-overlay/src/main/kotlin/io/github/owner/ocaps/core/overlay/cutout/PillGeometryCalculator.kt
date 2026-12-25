@@ -22,13 +22,19 @@ data class PillLayoutSpec(
     val holeRadiusPx: Float,
     val contentStartInPillXPx: Float,
     val clockGapWidthPx: Float,
+    val bubbleLeftPx: Float = 0f,
+    val bubbleTopPx: Float = 0f,
+    val bubbleSizePx: Float = 0f,
+    val isBelowStatusBar: Boolean = false,
 ) {
     val rightPx: Float get() = leftPx + widthPx
     val bottomPx: Float get() = topPx + heightPx
+    val hasSecondaryBubble: Boolean get() = bubbleSizePx > 0f
 }
 
 /**
- * Pure-math calculator for concentric top-left punch-hole pill and expanded card geometry.
+ * Pure-math calculator for concentric top-left punch-hole pill, right-side secondary bubble,
+ * and expanded card geometry tailored to the OPPO A76 display.
  */
 object PillGeometryCalculator {
     /**
@@ -49,6 +55,12 @@ object PillGeometryCalculator {
         screenEdgeMarginPx: Float,
         verticalOffsetPx: Float = 0f,
         horizontalOffsetPx: Float = 0f,
+        activeExtraWidthPx: Float = 0f,
+        activeExtraHeightPx: Float = 0f,
+        hasSecondaryBubble: Boolean = false,
+        bubbleGapPx: Float = 12f,
+        expandBelowStatusBar: Boolean = false,
+        customCompactCornerRadiusPx: Float = -1f,
     ): PillLayoutSpec {
         if (visualState == IslandVisualState.HIDDEN) {
             return hiddenSpec(cutout)
@@ -68,9 +80,16 @@ object PillGeometryCalculator {
             IslandVisualState.COMPACT ->
                 compactSpec(
                     anchor = anchor,
+                    cutout = cutout,
                     compactContentWidthPx = compactContentWidthPx,
                     clockHandlingMode = clockHandlingMode,
                     clockReserveWidthPx = clockReserveWidthPx,
+                    activeExtraWidthPx = activeExtraWidthPx,
+                    activeExtraHeightPx = activeExtraHeightPx,
+                    hasSecondaryBubble = hasSecondaryBubble,
+                    bubbleGapPx = bubbleGapPx,
+                    screenEdgeMarginPx = screenEdgeMarginPx,
+                    customCompactCornerRadiusPx = customCompactCornerRadiusPx,
                 )
 
             IslandVisualState.EXPANDED,
@@ -88,6 +107,7 @@ object PillGeometryCalculator {
                     expandedWidthPx = expandedWidthPx,
                     expandedCornerRadiusPx = expandedCornerRadiusPx,
                     screenEdgeMarginPx = screenEdgeMarginPx,
+                    expandBelowStatusBar = expandBelowStatusBar,
                 )
 
             IslandVisualState.HIDDEN -> hiddenSpec(cutout)
@@ -156,12 +176,25 @@ object PillGeometryCalculator {
             clockGapWidthPx = 0f,
         )
 
+    @Suppress("LongParameterList")
     private fun compactSpec(
         anchor: AnchorMetrics,
+        cutout: CutoutGeometry,
         compactContentWidthPx: Float,
         clockHandlingMode: ClockHandlingMode,
         clockReserveWidthPx: Float,
+        activeExtraWidthPx: Float,
+        activeExtraHeightPx: Float,
+        hasSecondaryBubble: Boolean,
+        bubbleGapPx: Float,
+        screenEdgeMarginPx: Float,
+        customCompactCornerRadiusPx: Float,
     ): PillLayoutSpec {
+        val extraH = activeExtraHeightPx.coerceAtLeast(0f)
+        val pillHeight = anchor.pillHeight + extraH
+        val pillTop = (anchor.pillTop - extraH / 2f).coerceIn(0f, max(0f, cutout.screenHeightPx - pillHeight))
+        val holeCenterInPillY = (cutout.centerYPx - pillTop).coerceAtLeast(anchor.holeRadius)
+
         val clockGap =
             if (clockHandlingMode == ClockHandlingMode.SHIFT) {
                 clockReserveWidthPx.coerceAtLeast(0f)
@@ -169,27 +202,53 @@ object PillGeometryCalculator {
                 0f
             }
         val contentStart = anchor.holeSafeRight + clockGap
+        val bubbleReserve =
+            if (hasSecondaryBubble) {
+                pillHeight + bubbleGapPx.coerceAtLeast(4f)
+            } else {
+                0f
+            }
+        val maxMainWidth = max(pillHeight, anchor.maxAvailableWidth - bubbleReserve)
         val rawWidth =
             if (compactContentWidthPx <= 0f) {
-                anchor.pillHeight
+                pillHeight
             } else {
-                contentStart + compactContentWidthPx + anchor.safePadding
+                contentStart + compactContentWidthPx + activeExtraWidthPx.coerceAtLeast(0f) + anchor.safePadding
             }
-        val finalWidth = rawWidth.coerceIn(anchor.pillHeight, anchor.maxAvailableWidth)
+        val finalWidth = rawWidth.coerceIn(pillHeight, maxMainWidth)
+        val cornerRadius =
+            if (customCompactCornerRadiusPx >= 0f) {
+                customCompactCornerRadiusPx.coerceIn(0f, pillHeight / 2f)
+            } else {
+                pillHeight / 2f
+            }
+
+        val bubbleLeft =
+            if (hasSecondaryBubble) {
+                (anchor.pillLeft + finalWidth + bubbleGapPx.coerceAtLeast(4f))
+                    .coerceAtMost(max(0f, cutout.screenWidthPx - pillHeight - screenEdgeMarginPx))
+            } else {
+                0f
+            }
+
         return PillLayoutSpec(
             leftPx = anchor.pillLeft,
-            topPx = anchor.pillTop,
+            topPx = pillTop,
             widthPx = finalWidth,
-            heightPx = anchor.pillHeight,
-            cornerRadiusPx = anchor.pillRadius,
+            heightPx = pillHeight,
+            cornerRadiusPx = cornerRadius,
             holeCenterInPillXPx = anchor.holeCenterInPillX,
-            holeCenterInPillYPx = anchor.holeCenterInPillY,
+            holeCenterInPillYPx = holeCenterInPillY,
             holeRadiusPx = anchor.holeRadius,
             contentStartInPillXPx = contentStart,
             clockGapWidthPx = clockGap,
+            bubbleLeftPx = bubbleLeft,
+            bubbleTopPx = if (hasSecondaryBubble) pillTop else 0f,
+            bubbleSizePx = if (hasSecondaryBubble) pillHeight else 0f,
         )
     }
 
+    @Suppress("LongParameterList")
     private fun expandedSpec(
         anchor: AnchorMetrics,
         cutout: CutoutGeometry,
@@ -197,22 +256,46 @@ object PillGeometryCalculator {
         expandedWidthPx: Float,
         expandedCornerRadiusPx: Float,
         screenEdgeMarginPx: Float,
+        expandBelowStatusBar: Boolean,
     ): PillLayoutSpec {
-        val finalWidth = max(anchor.pillHeight, min(expandedWidthPx, anchor.maxAvailableWidth))
-        val maxHeight = max(anchor.pillHeight, cutout.screenHeightPx - anchor.pillTop - screenEdgeMarginPx)
+        val cardLeft =
+            if (expandBelowStatusBar) {
+                val maxWidth = max(anchor.pillHeight, cutout.screenWidthPx - screenEdgeMarginPx * 2f)
+                val resolvedW = min(expandedWidthPx, maxWidth)
+                ((cutout.screenWidthPx - resolvedW) / 2f).coerceAtLeast(screenEdgeMarginPx)
+            } else {
+                anchor.pillLeft
+            }
+        val cardTop =
+            if (expandBelowStatusBar) {
+                max(cutout.statusBarBottomPx + 8f, anchor.pillTop + anchor.pillHeight + 8f)
+            } else {
+                anchor.pillTop
+            }
+        val maxCardWidth =
+            if (expandBelowStatusBar) {
+                max(anchor.pillHeight, cutout.screenWidthPx - screenEdgeMarginPx * 2f)
+            } else {
+                anchor.maxAvailableWidth
+            }
+        val finalWidth = max(anchor.pillHeight, min(expandedWidthPx, maxCardWidth))
+        val maxHeight = max(anchor.pillHeight, cutout.screenHeightPx - cardTop - screenEdgeMarginPx)
         val finalHeight = targetHeight.coerceIn(anchor.pillHeight, maxHeight)
         val corner = expandedCornerRadiusPx.coerceIn(anchor.pillRadius, finalHeight / 2f)
+        val contentStart = if (expandBelowStatusBar) 0f else anchor.holeSafeRight
+
         return PillLayoutSpec(
-            leftPx = anchor.pillLeft,
-            topPx = anchor.pillTop,
+            leftPx = cardLeft,
+            topPx = cardTop,
             widthPx = finalWidth,
             heightPx = finalHeight,
             cornerRadiusPx = corner,
-            holeCenterInPillXPx = anchor.holeCenterInPillX,
-            holeCenterInPillYPx = anchor.holeCenterInPillY,
+            holeCenterInPillXPx = if (expandBelowStatusBar) 0f else anchor.holeCenterInPillX,
+            holeCenterInPillYPx = if (expandBelowStatusBar) 0f else anchor.holeCenterInPillY,
             holeRadiusPx = anchor.holeRadius,
-            contentStartInPillXPx = anchor.holeSafeRight,
+            contentStartInPillXPx = contentStart,
             clockGapWidthPx = 0f,
+            isBelowStatusBar = expandBelowStatusBar,
         )
     }
 

@@ -36,6 +36,43 @@ class CutoutDetectorTest {
     }
 
     @Test
+    fun `corrects top-bezel-attached boundingRectTop where top is zero and height exceeds width`() {
+        // Android DisplayCutout.boundingRectTop extends from y=0 to bottom of punch-hole (e.g. 70px)
+        val topBezelRect = Rect(48, 0, 92, 70)
+        val geometry =
+            detector.geometryFromRect(
+                rect = topBezelRect,
+                screenWidthPx = 720,
+                screenHeightPx = 1612,
+                rotation = Surface.ROTATION_0,
+            )
+
+        // Lens diameter = 92 - 48 = 44px -> radius = 22px, centerX = 70px, centerY = 70 - 22 = 48px
+        geometry.centerXPx.shouldBeWithinPercentageOf(70f, 0.01)
+        geometry.centerYPx.shouldBeWithinPercentageOf(48f, 0.01)
+        geometry.radiusPx.shouldBeWithinPercentageOf(22f, 0.01)
+        geometry.source shouldBe CutoutSource.SYSTEM_DISPLAY_CUTOUT
+    }
+
+    @Test
+    fun `parses oplus screenhole property format accurately`() {
+        val parsed = detector.parseOplusScreenholeRect("48,26:92,70:6")
+        parsed shouldBe Rect(48, 26, 92, 70)
+
+        val geometry =
+            detector.geometryFromOplusPortraitRect(
+                portraitRect = parsed!!,
+                screenWidthPx = 720,
+                screenHeightPx = 1612,
+                rotation = Surface.ROTATION_0,
+            )
+        geometry.centerXPx.shouldBeWithinPercentageOf(70f, 0.01)
+        geometry.centerYPx.shouldBeWithinPercentageOf(48f, 0.01)
+        geometry.radiusPx.shouldBeWithinPercentageOf(22f, 0.01)
+        geometry.source shouldBe CutoutSource.OPLUS_SYSTEM_PROPERTY
+    }
+
+    @Test
     fun `selects top-left punch-hole when multiple rects are reported`() {
         val topLeft = Rect(24, 18, 72, 66)
         val bottomBar = Rect(0, 1550, 720, 1612)
@@ -67,9 +104,16 @@ class CutoutDetectorTest {
     }
 
     @Test
-    fun `falls back to OPPO A76 estimate when no system cutout is present`() {
-        val geometry = detector.detect(CutoutCalibration(isCalibrated = false))
+    fun `falls back to resolution-proportional OPPO A76 estimate when no system cutout is present`() {
+        val geometry =
+            detector.fallbackEstimate(
+                screenWidthPx = 720,
+                screenHeightPx = 1612,
+                rotation = Surface.ROTATION_0,
+            )
         geometry.source shouldBe CutoutSource.FALLBACK_ESTIMATE
-        (geometry.radiusPx > 0f) shouldBe true
+        geometry.centerXPx.shouldBeWithinPercentageOf(70f, 0.01)
+        geometry.centerYPx.shouldBeWithinPercentageOf(48f, 0.01)
+        geometry.radiusPx.shouldBeWithinPercentageOf(22f, 0.01)
     }
 }

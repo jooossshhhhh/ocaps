@@ -4,6 +4,7 @@ import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -15,6 +16,7 @@ import android.os.SystemClock
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.owner.ocaps.core.events.FeatureMonitor
+import io.github.owner.ocaps.core.events.IslandActionCommand
 import io.github.owner.ocaps.core.events.IslandAssetSink
 import io.github.owner.ocaps.core.events.IslandEvent
 import io.github.owner.ocaps.core.events.IslandEventType
@@ -33,7 +35,8 @@ import javax.inject.Singleton
 
 /**
  * Observes active system media sessions via [MediaSessionManager] and feeds live metadata,
- * downscaled album art, waveform state, and playback progress into [IslandStateMachine].
+ * downscaled album art, dominant artwork accent color, seek support, and playback progress
+ * into [IslandStateMachine].
  */
 @Singleton
 class MediaSessionMonitor
@@ -104,9 +107,6 @@ class MediaSessionMonitor
             assetSink.remove(MediaStateFormatter.MEDIA_EVENT_ID)
         }
 
-        /**
-         * Re-queries [MediaSessionManager]; safe to call when Notification Access permission changes.
-         */
         fun refreshSessions() {
             val manager = context.getSystemService(MediaSessionManager::class.java) ?: return
             runCatching {
@@ -127,9 +127,11 @@ class MediaSessionMonitor
         override fun handle(
             event: IslandEvent,
             actionId: String,
-        ): Boolean {
+        ): Boolean = handleCommand(IslandActionCommand(event, actionId))
+
+        override fun handleCommand(command: IslandActionCommand): Boolean {
             val controller = activeController ?: return false
-            return when (actionId) {
+            return when (command.actionId) {
                 MediaStateFormatter.ACTION_PLAY_PAUSE -> {
                     val isPlaying =
                         MediaStateFormatter.isPlaybackActiveState(
@@ -144,43 +146,60 @@ class MediaSessionMonitor
                     true
                 }
 
-                MediaStateFormatter.ACTION_PREVIOUS -> {
+                MediaStateFormatter.ACTION_PREVIOUS,
+                "media_previous",
+                -> {
                     controller.transportControls.skipToPrevious()
                     true
                 }
 
-                MediaStateFormatter.ACTION_OPEN -> {
-                    val sessionIntent = controller.sessionActivity
-                    if (sessionIntent != null) {
-                        runCatching {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-                                val opts =
-                                    ActivityOptions
-                                        .makeBasic()
-                                        .setPendingIntentBackgroundActivityStartMode(
-                                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS,
-                                        )
-                                sessionIntent.send(opts.toBundle())
-                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                                @Suppress("DEPRECATION")
-                                val opts =
-                                    ActivityOptions
-                                        .makeBasic()
-                                        .setPendingIntentBackgroundActivityStartMode(
-                                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
-                                        )
-                                sessionIntent.send(opts.toBundle())
-                            } else {
-                                sessionIntent.send()
-                            }
-                        }.onFailure { err ->
-                            Log.w(TAG, "Failed to open media player activity", err)
-                        }
+                IslandStateMachine.ACTION_SEEK -> {
+                    val fraction = command.seekFraction ?: return false
+                    val durationMs =
+                        controller.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: return false
+                    if (durationMs > 0L) {
+                        controller.transportControls.seekTo((durationMs * fraction.coerceIn(0f, 1f)).toLong())
+                        publishCurrentControllerState()
                     }
                     true
                 }
 
+                MediaStateFormatter.ACTION_OPEN,
+                "open",
+                -> {
+                    launchSessionActivity(controller)
+                    true
+                }
+
                 else -> false
+            }
+        }
+
+        private fun launchSessionActivity(controller: MediaController) {
+            val sessionIntent = controller.sessionActivity ?: return
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                    val opts =
+                        ActivityOptions
+                            .makeBasic()
+                            .setPendingIntentBackgroundActivityStartMode(
+                                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS,
+                            )
+                    sessionIntent.send(opts.toBundle())
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    @Suppress("DEPRECATION")
+                    val opts =
+                        ActivityOptions
+                            .makeBasic()
+                            .setPendingIntentBackgroundActivityStartMode(
+                                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                            )
+                    sessionIntent.send(opts.toBundle())
+                } else {
+                    sessionIntent.send()
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "Failed to open media player activity", err)
             }
         }
 
@@ -233,7 +252,9 @@ class MediaSessionMonitor
             val rawArt =
                 metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                     ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            assetSink.putBitmap(MediaStateFormatter.MEDIA_EVENT_ID, downscaleAlbumArt(rawArt))
+            val scaledArt = downscaleAlbumArt(rawArt)
+            assetSink.putBitmap(MediaStateFormatter.MEDIA_EVENT_ID, scaledArt)
+            val accentArgb = extractArtworkAccentArgb(scaledArt)
 
             val positionMs =
                 MediaStateFormatter.computePositionMs(
@@ -253,6 +274,7 @@ class MediaSessionMonitor
                     isPlaying = isPlaying,
                     positionMs = positionMs,
                     durationMs = durationMs,
+                    accentColorArgb = accentArgb,
                 ),
             )
 
@@ -262,6 +284,36 @@ class MediaSessionMonitor
                 tickerJob?.cancel()
                 tickerJob = null
             }
+        }
+
+        private fun extractArtworkAccentArgb(bitmap: Bitmap?): Long {
+            if (bitmap == null || bitmap.isRecycled) return DEFAULT_MEDIA_ACCENT
+            return runCatching {
+                val hsv = FloatArray(3)
+                var bestColor = DEFAULT_MEDIA_ACCENT.toInt()
+                var bestScore = -1f
+                val stepX = (bitmap.width / 8).coerceAtLeast(1)
+                val stepY = (bitmap.height / 8).coerceAtLeast(1)
+                var y = 0
+                while (y < bitmap.height) {
+                    var x = 0
+                    while (x < bitmap.width) {
+                        val px = bitmap.getPixel(x, y)
+                        Color.colorToHSV(px, hsv)
+                        val sat = hsv[1]
+                        val bri = hsv[2]
+                        val score = sat * 1.4f + bri * 0.6f
+                        if (bri in 0.3f..0.95f && sat > 0.25f && score > bestScore) {
+                            bestScore = score
+                            hsv[2] = bri.coerceAtLeast(0.65f)
+                            bestColor = Color.HSVToColor(hsv)
+                        }
+                        x += stepX
+                    }
+                    y += stepY
+                }
+                (bestColor.toLong() and 0xFFFFFFFFL) or 0xFF000000L
+            }.getOrDefault(DEFAULT_MEDIA_ACCENT)
         }
 
         private fun ensureProgressTicker() {
@@ -320,5 +372,6 @@ class MediaSessionMonitor
             const val TAG = "OcapsMediaMonitor"
             const val MAX_ART_PX = 96
             const val PROGRESS_TICK_MS = 1_000L
+            const val DEFAULT_MEDIA_ACCENT = 0xFF38BDF8L
         }
     }

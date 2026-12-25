@@ -6,9 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.owner.ocaps.core.events.ActionIconKey
-import io.github.owner.ocaps.core.events.AnimationStyle
 import io.github.owner.ocaps.core.events.AppFilterMode
-import io.github.owner.ocaps.core.events.ClockHandlingMode
 import io.github.owner.ocaps.core.events.IslandAction
 import io.github.owner.ocaps.core.events.IslandEvent
 import io.github.owner.ocaps.core.events.IslandEventType
@@ -16,15 +14,24 @@ import io.github.owner.ocaps.core.events.IslandPayload
 import io.github.owner.ocaps.core.events.IslandStateMachine
 import io.github.owner.ocaps.core.events.IslandUiState
 import io.github.owner.ocaps.core.events.NotificationRules
-import io.github.owner.ocaps.core.events.ThemeMode
 import io.github.owner.ocaps.core.overlay.cutout.CutoutCalibration
+import io.github.owner.ocaps.core.overlay.cutout.CutoutDiagnostics
 import io.github.owner.ocaps.core.overlay.cutout.CutoutGeometry
 import io.github.owner.ocaps.core.overlay.host.OverlayHostCoordinator
 import io.github.owner.ocaps.core.overlay.host.OverlayHostMode
+import io.github.owner.ocaps.core.overlay.preferences.AppearanceSettings
 import io.github.owner.ocaps.core.overlay.preferences.AutoHideRules
+import io.github.owner.ocaps.core.overlay.preferences.BehaviorSettings
+import io.github.owner.ocaps.core.overlay.preferences.FeatureToggles
+import io.github.owner.ocaps.core.overlay.preferences.GestureSettings
+import io.github.owner.ocaps.core.overlay.preferences.MotionSettings
 import io.github.owner.ocaps.core.overlay.preferences.OverlaySettings
 import io.github.owner.ocaps.core.overlay.preferences.OverlaySettingsRepository
+import io.github.owner.ocaps.core.overlay.preferences.PlacementSettings
+import io.github.owner.ocaps.core.overlay.service.IdleQuickActionExecutor
 import io.github.owner.ocaps.core.overlay.service.OverlayController
+import io.github.owner.ocaps.feature.notifications.NotificationDecisionEntry
+import io.github.owner.ocaps.feature.notifications.NotificationIntentStore
 import io.github.owner.ocaps.feature.timer.TimerEngine
 import io.github.owner.ocaps.feature.timer.TimerSnapshot
 import io.github.owner.ocaps.setup.PermissionAndOemHelper
@@ -38,11 +45,12 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Shared application-level ViewModel connecting Ocaps screens to settings, cutout calibration,
- * timer controls, installed app rules, and live capsule preview triggers.
+ * Shared application-level ViewModel connecting all 4 tabs and sub-screens to settings,
+ * OPPO A76 cutout calibration & diagnostics, timer controls, app rules, notification logs,
+ * and Try-It live capsule demos.
  */
 @HiltViewModel
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LongParameterList")
 class OcapsViewModel
     @Inject
     constructor(
@@ -53,6 +61,8 @@ class OcapsViewModel
         private val stateMachine: IslandStateMachine,
         private val timerEngine: TimerEngine,
         private val installedAppsRepository: InstalledAppsRepository,
+        private val notificationIntentStore: NotificationIntentStore,
+        private val idleQuickActionExecutor: IdleQuickActionExecutor,
     ) : ViewModel() {
         val settings: StateFlow<OverlaySettings> = settingsRepository.settings
         val settingsLoaded: StateFlow<Boolean> = settingsRepository.isLoaded
@@ -60,10 +70,14 @@ class OcapsViewModel
         val hostMode: StateFlow<OverlayHostMode> = hostCoordinator.preferredMode
         val islandState: StateFlow<IslandUiState> = stateMachine.state
         val timerSnapshot: StateFlow<TimerSnapshot> = timerEngine.snapshot
+        val notificationDecisions: StateFlow<List<NotificationDecisionEntry>> = notificationIntentStore.decisions
 
         private val _permissions =
             MutableStateFlow(PermissionAndOemHelper.inspectPermissions(appContext))
         val permissions: StateFlow<PermissionStatusSnapshot> = _permissions.asStateFlow()
+
+        private val _diagnostics = MutableStateFlow(overlayController.inspectCutoutDiagnostics())
+        val diagnostics: StateFlow<CutoutDiagnostics> = _diagnostics.asStateFlow()
 
         private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
         val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
@@ -75,6 +89,7 @@ class OcapsViewModel
             hostCoordinator.refreshCapabilities()
             overlayController.onDisplayChanged()
             _permissions.value = PermissionAndOemHelper.inspectPermissions(appContext)
+            _diagnostics.value = overlayController.inspectCutoutDiagnostics()
         }
 
         fun loadInstalledAppsIfNeeded() {
@@ -90,39 +105,28 @@ class OcapsViewModel
             viewModelScope.launch { settingsRepository.setOverlayEnabled(enabled) }
         }
 
-        fun setIdleIndicatorEnabled(enabled: Boolean) {
-            viewModelScope.launch { settingsRepository.setIdleIndicatorEnabled(enabled) }
+        fun updatePlacement(transform: (PlacementSettings) -> PlacementSettings) {
+            viewModelScope.launch { settingsRepository.updatePlacement(transform) }
         }
 
-        fun setPillPaddingDp(paddingDp: Float) {
-            viewModelScope.launch { settingsRepository.setPillPaddingDp(paddingDp) }
+        fun updateAppearance(transform: (AppearanceSettings) -> AppearanceSettings) {
+            viewModelScope.launch { settingsRepository.updateAppearance(transform) }
         }
 
-        fun setPositionOffsets(
-            horizontalDp: Float,
-            verticalDp: Float,
-        ) {
-            viewModelScope.launch { settingsRepository.setPositionOffsets(horizontalDp, verticalDp) }
+        fun updateMotion(transform: (MotionSettings) -> MotionSettings) {
+            viewModelScope.launch { settingsRepository.updateMotion(transform) }
         }
 
-        fun setClockHandlingMode(mode: ClockHandlingMode) {
-            viewModelScope.launch { settingsRepository.setClockHandlingMode(mode) }
+        fun updateGestures(transform: (GestureSettings) -> GestureSettings) {
+            viewModelScope.launch { settingsRepository.updateGestures(transform) }
         }
 
-        fun setClockReserveWidthDp(widthDp: Float) {
-            viewModelScope.launch { settingsRepository.setClockReserveWidthDp(widthDp) }
+        fun updateBehavior(transform: (BehaviorSettings) -> BehaviorSettings) {
+            viewModelScope.launch { settingsRepository.updateBehavior(transform) }
         }
 
-        fun setAnimationStyle(style: AnimationStyle) {
-            viewModelScope.launch { settingsRepository.setAnimationStyle(style) }
-        }
-
-        fun setAnimationSpeed(speed: Float) {
-            viewModelScope.launch { settingsRepository.setAnimationSpeed(speed) }
-        }
-
-        fun setThemeMode(mode: ThemeMode) {
-            viewModelScope.launch { settingsRepository.setThemeMode(mode) }
+        fun updateFeatures(transform: (FeatureToggles) -> FeatureToggles) {
+            viewModelScope.launch { settingsRepository.updateFeatures(transform) }
         }
 
         fun updateAutoHide(transform: (AutoHideRules) -> AutoHideRules) {
@@ -133,9 +137,7 @@ class OcapsViewModel
             viewModelScope.launch { settingsRepository.updateNotificationRules(transform) }
         }
 
-        fun setAppFilterMode(mode: AppFilterMode) {
-            updateNotificationRules { it.copy(filterMode = mode) }
-        }
+        fun setAppFilterMode(mode: AppFilterMode) = updateNotificationRules { it.copy(filterMode = mode) }
 
         fun togglePackageEnabled(
             packageName: String,
@@ -143,25 +145,27 @@ class OcapsViewModel
         ) {
             updateNotificationRules { current ->
                 when (current.filterMode) {
-                    AppFilterMode.BLOCK_LIST -> {
-                        val updated =
-                            if (enabled) {
-                                current.blockedPackages - packageName
-                            } else {
-                                current.blockedPackages + packageName
-                            }
-                        current.copy(blockedPackages = updated)
-                    }
+                    AppFilterMode.BLOCK_LIST ->
+                        current.copy(
+                            blockedPackages =
+                                if (enabled) {
+                                    current.blockedPackages - packageName
+                                } else {
+                                    current.blockedPackages +
+                                        packageName
+                                },
+                        )
 
-                    AppFilterMode.ALLOW_LIST -> {
-                        val updated =
-                            if (enabled) {
-                                current.allowedPackages + packageName
-                            } else {
-                                current.allowedPackages - packageName
-                            }
-                        current.copy(allowedPackages = updated)
-                    }
+                    AppFilterMode.ALLOW_LIST ->
+                        current.copy(
+                            allowedPackages =
+                                if (enabled) {
+                                    current.allowedPackages + packageName
+                                } else {
+                                    current.allowedPackages -
+                                        packageName
+                                },
+                        )
                 }
             }
         }
@@ -172,26 +176,33 @@ class OcapsViewModel
         ) {
             updateNotificationRules { current ->
                 val updated = current.perAppPriorityBonus.toMutableMap()
-                if (bonus == 0) {
-                    updated.remove(packageName)
-                } else {
-                    updated[packageName] = bonus
-                }
+                if (bonus == 0) updated.remove(packageName) else updated[packageName] = bonus
                 current.copy(perAppPriorityBonus = updated)
             }
+        }
+
+        fun setLiveCalibrationMode(enabled: Boolean) {
+            overlayController.setLiveCalibrationMode(enabled)
         }
 
         fun saveCalibration(calibration: CutoutCalibration) {
             viewModelScope.launch {
                 settingsRepository.saveCalibration(calibration)
                 overlayController.onDisplayChanged()
+                _diagnostics.value = overlayController.inspectCutoutDiagnostics()
             }
+        }
+
+        fun applyOppoA76Preset() {
+            saveCalibration(CutoutCalibration.oppoA76Preset())
+            updatePlacement { it.copy(horizontalOffsetDp = 0f, verticalOffsetDp = 0f, pillPaddingDp = 4f) }
         }
 
         fun resetCalibration() {
             viewModelScope.launch {
                 settingsRepository.resetCalibration()
                 overlayController.onDisplayChanged()
+                _diagnostics.value = overlayController.inspectCutoutDiagnostics()
             }
         }
 
@@ -199,16 +210,22 @@ class OcapsViewModel
             viewModelScope.launch { settingsRepository.setOnboardingCompleted(completed) }
         }
 
+        fun resetAllSettings() {
+            viewModelScope.launch {
+                settingsRepository.resetAllSettings()
+                overlayController.onDisplayChanged()
+                _diagnostics.value = overlayController.inspectCutoutDiagnostics()
+            }
+        }
+
+        fun clearNotificationDecisions() = notificationIntentStore.clearDecisions()
+
         fun startCountdown(
             durationMs: Long,
             label: String,
-        ) {
-            timerEngine.startCountdown(durationMs, label)
-        }
+        ) = timerEngine.startCountdown(durationMs, label)
 
-        fun startStopwatch(label: String) {
-            timerEngine.startStopwatch(label)
-        }
+        fun startStopwatch(label: String) = timerEngine.startStopwatch(label)
 
         fun pauseTimer() = timerEngine.pause()
 
@@ -218,59 +235,192 @@ class OcapsViewModel
 
         fun restartTimer() = timerEngine.restart()
 
-        fun triggerSampleNotification() {
+        fun triggerDemo(demoId: String) {
+            when (demoId) {
+                "notification" -> submitDemoNotification()
+                "charging" -> submitDemoCharging()
+                "ringer" -> submitDemoRingerShake()
+                "media" -> submitDemoMedia()
+                "timer" -> timerEngine.startCountdown(60_000L, "Demo Timer")
+                "call" -> submitDemoCall()
+                "download" -> submitDemoDownload()
+                "navigation" -> submitDemoNavigation()
+                "alarm" -> submitDemoAlarm()
+                "flashlight" -> idleQuickActionExecutor.toggleFlashlight()
+                "bubble" -> {
+                    submitDemoMedia()
+                    timerEngine.startCountdown(90_000L, "Focus")
+                }
+
+                "clear" -> stateMachine.clearAll()
+            }
+        }
+
+        fun clearAllEvents() = stateMachine.clearAll()
+
+        private fun submitDemoNotification() {
             stateMachine.submit(
                 IslandEvent(
                     id = "demo_notif",
                     type = IslandEventType.NOTIFICATION,
-                    ttlMs = 6_000L,
+                    ttlMs = 8_000L,
                     payload =
                         IslandPayload.Notification(
                             packageName = "io.github.owner.ocaps",
-                            appName = "Ocaps",
-                            title = "Sample Message",
-                            subtitle = "Tap pill to expand, swipe up to dismiss",
+                            appName = "Messages",
+                            title = "Alex",
+                            subtitle = "Hey! The OPPO A76 capsule looks super smooth at 90Hz.",
                             badgeText = "Now",
+                            canReply = true,
+                            hasMarkRead = true,
                         ),
                     actions =
                         listOf(
-                            IslandAction(
-                                IslandStateMachine.ACTION_DISMISS,
-                                "Dismiss",
-                                ActionIconKey.DISMISS,
-                                isPrimary = true,
-                            ),
+                            IslandAction(IslandStateMachine.ACTION_MARK_READ, "Read", ActionIconKey.CHECK),
+                            IslandAction(IslandStateMachine.ACTION_DISMISS, "Dismiss", ActionIconKey.DISMISS),
                         ),
                 ),
             )
         }
 
-        fun triggerSampleCharging() {
+        private fun submitDemoCharging() {
             stateMachine.submit(
                 IslandEvent(
                     id = "demo_charging",
                     type = IslandEventType.CHARGING,
-                    ttlMs = 4_500L,
+                    ttlMs = 5_000L,
                     payload =
                         IslandPayload.Charging(
                             batteryPercent = 78,
                             isFastCharging = true,
-                            title = "Fast Charging",
-                            subtitle = "SuperVOOC active (78%)",
+                            title = "SuperVOOC 33W",
+                            subtitle = "Fast charging active (78%)",
                         ),
-                    actions =
-                        listOf(
-                            IslandAction(
-                                id = IslandStateMachine.ACTION_DISMISS,
-                                label = "Dismiss",
-                                iconKey = ActionIconKey.DISMISS,
-                            ),
+                    actions = listOf(IslandAction(IslandStateMachine.ACTION_DISMISS, "Dismiss", ActionIconKey.DISMISS)),
+                ),
+            )
+        }
+
+        private fun submitDemoRingerShake() {
+            stateMachine.submit(
+                IslandEvent(
+                    id = "demo_ringer",
+                    type = IslandEventType.SYSTEM_EVENT,
+                    ttlMs = 3_500L,
+                    payload =
+                        IslandPayload.SystemNotice(
+                            title = "Silent Mode",
+                            subtitle = "Ringer muted",
+                            iconKey = ActionIconKey.VOLUME_OFF,
+                            accentColorArgb = 0xFFEF4444L,
+                            shakeCapsule = true,
                         ),
                 ),
             )
         }
 
-        fun clearAllEvents() {
-            stateMachine.clearAll()
+        private fun submitDemoMedia() {
+            stateMachine.submit(
+                IslandEvent(
+                    id = "demo_media",
+                    type = IslandEventType.MEDIA,
+                    ttlMs = null,
+                    payload =
+                        IslandPayload.Media(
+                            packageName = "io.github.owner.ocaps",
+                            title = "Midnight City",
+                            subtitle = "M83 • Hurry Up, We're Dreaming",
+                            isPlaying = true,
+                            positionMs = 94_000L,
+                            durationMs = 243_000L,
+                            badgeText = "1:34",
+                            accentColorArgb = 0xFFA855F7L,
+                        ),
+                    actions =
+                        listOf(
+                            IslandAction("media_prev", "Prev", ActionIconKey.PREVIOUS),
+                            IslandAction("media_play_pause", "Pause", ActionIconKey.PAUSE, isPrimary = true),
+                            IslandAction("media_next", "Next", ActionIconKey.NEXT),
+                            IslandAction(IslandStateMachine.ACTION_DISMISS, "Close", ActionIconKey.DISMISS),
+                        ),
+                ),
+            )
+        }
+
+        private fun submitDemoCall() {
+            stateMachine.submit(
+                IslandEvent(
+                    id = "demo_call",
+                    type = IslandEventType.CALL,
+                    ttlMs = 7_000L,
+                    payload =
+                        IslandPayload.Call(
+                            callerName = "Jamie Rivera",
+                            isIncoming = true,
+                            subtitle = "Incoming mobile call",
+                            badgeText = "RING",
+                        ),
+                    actions =
+                        listOf(
+                            IslandAction(IslandStateMachine.ACTION_DISMISS, "Accept", ActionIconKey.PHONE_ACCEPT, true),
+                            IslandAction(IslandStateMachine.ACTION_DISMISS, "Decline", ActionIconKey.PHONE_END),
+                        ),
+                ),
+            )
+        }
+
+        private fun submitDemoDownload() {
+            stateMachine.submit(
+                IslandEvent(
+                    id = "demo_download",
+                    type = IslandEventType.DOWNLOAD,
+                    ttlMs = 6_000L,
+                    payload =
+                        IslandPayload.Download(
+                            appName = "Files",
+                            progressPercent = 68,
+                            title = "Downloading update",
+                            subtitle = "24.8 MB / 36.4 MB",
+                        ),
+                    actions = listOf(IslandAction(IslandStateMachine.ACTION_DISMISS, "Hide", ActionIconKey.DISMISS)),
+                ),
+            )
+        }
+
+        private fun submitDemoNavigation() {
+            stateMachine.submit(
+                IslandEvent(
+                    id = "demo_nav",
+                    type = IslandEventType.NAVIGATION,
+                    ttlMs = 6_000L,
+                    payload =
+                        IslandPayload.Navigation(
+                            instruction = "Turn right on Rizal Ave",
+                            distanceText = "250 m",
+                            etaText = "ETA 12 min • 4.2 km",
+                        ),
+                    actions = listOf(IslandAction(IslandStateMachine.ACTION_DISMISS, "Dismiss", ActionIconKey.DISMISS)),
+                ),
+            )
+        }
+
+        private fun submitDemoAlarm() {
+            stateMachine.submit(
+                IslandEvent(
+                    id = "demo_alarm",
+                    type = IslandEventType.ALARM,
+                    ttlMs = 6_000L,
+                    payload =
+                        IslandPayload.Alarm(
+                            wakeTimeLabel = "07:00",
+                            remainingLabel = "Sleep 7 h 45 min",
+                            sleepFraction = 0.72f,
+                        ),
+                    actions =
+                        listOf(
+                            IslandAction(IslandStateMachine.ACTION_DISMISS, "Got it", ActionIconKey.CHECK, true),
+                        ),
+                ),
+            )
         }
     }
